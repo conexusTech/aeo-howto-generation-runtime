@@ -9,11 +9,13 @@ timestamp: 2026-09-03
 
 # POST /invocations
 
-Three tasks. `task` absent or `"article"`: one article, generated or regenerated,
+Four tasks. `task` absent or `"article"`: one article, generated or regenerated,
 described below. `task: "section_copy"`: copy for one section of an
 organization's site; its request, response and rules are in
 [section copy](/lib/section-copy.md). `task: "campaign_email"`: one campaign
 email for Meriwether CRM; see [campaign email](/lib/campaign-email.md).
+`task: "talk_track"`: a rep's talk track for one customer, for Meriwether CRM;
+see [talk track](/lib/talk-track.md).
 
 One article, generated or regenerated. Called by the gateway,
 [aeo-backend](aeo-backend:/service.md), which assembles the request from the
@@ -38,9 +40,11 @@ session id share nothing.
 
 Unknown fields are **ignored, not rejected**. The gateway's context DTO gains
 fields regularly, and a runtime that rejects an unknown key turns every additive
-gateway change into an outage in a repo nobody touched. The exception is
-`campaign_email`, which refuses an unknown top-level key: its contract was
-fixed for both halves at once.
+gateway change into an outage in a repo nobody touched. The exceptions are
+`campaign_email`, which refuses an unknown top-level key because its contract
+was fixed for both halves at once, and `talk_track`, which refuses one in any
+object of the request (the customer's value included), `seller.voice_tone`
+alone being free-form.
 
 ## Response
 
@@ -58,12 +62,14 @@ it should surface to an operator and a fault it should retry survives the trip.
 | `EMPTY_ARTICLE` | The model produced no usable sections. Retrying is the gateway's decision |
 | `BASELINE_REQUIRED` | A regeneration, or a section draft with `current_fields`, arrived without `generated_baseline` |
 | `INVALID_EDIT_POLICY` | `edit_policy` was neither `preserve` nor `discard` |
-| `MODEL_OUTPUT_INVALID` | `campaign_email` only: the model's answer failed a shape check (an empty part, a subject on more than one line, an HTML tag, a control character), or the model never called the emit tool. The message names the check and never quotes the model. The answer also carries `usage`, the tokens the attempt spent (both calls when the forced retry ran) |
+| `MODEL_OUTPUT_INVALID` | `campaign_email` and `talk_track` only: the model's answer failed a shape check (an empty part, a subject on more than one line, an HTML tag, a control character), or the model never called the emit tool. The message names the check and never quotes the model. The answer also carries `usage`, the tokens the attempt spent (both calls when the forced retry ran) |
 | `GENERATION_FAILED` | Anything unexpected. **The message is deliberately uninformative** — the gateway relays this body onward and a failure can carry fragments of tenant-authored context. The traceback stays in the runtime logs |
 
-An error is `{error_code, message}`. Only `MODEL_OUTPUT_INVALID` adds a third
-key, `usage` (the same `TokenUsage` shape as a success's); every other error
-answer is those two keys and nothing else.
+An error is `{error_code, message}`. `MODEL_OUTPUT_INVALID` adds a third key,
+`usage` (the same `TokenUsage` shape as a success's), and so does
+`GENERATION_FAILED` from `campaign_email` or `talk_track` when the forced retry
+raised after a billed first call; every other error answer is those two keys
+and nothing else.
 
 A success carries `title`, `sections`, `slots`, `similarity`, `regeneration`
 (regeneration only), `audit` and `usage`.
@@ -119,3 +125,17 @@ by a blank line, no signature, footer, unsubscribe wording or postal address),
 `audit` (`model_id`, `prompt_version`, `build_version`, `organization_id`) and
 `usage`. The runtime checks shape only; every content rule is the gateway's.
 See [campaign email](/lib/campaign-email.md).
+
+## Talk track, in brief
+
+Request: `task`, `request_id`, `organization_id`, `limits` (`min_words`,
+`max_words`, 1–1000) and `context` (`seller`, `rep`, `customer` with its
+`relationship` and `last_sale_at`, `finding`, `instructions`). Never the
+customer's value. An unknown key in any object is refused; only
+`seller.voice_tone` is free-form.
+
+Response: `task`, `talk_track` (plain text, paragraphs separated by a blank
+line), `audit` (`model_id`, `prompt_version` `talk-track-1`, `build_version`,
+`organization_id`) and `usage`. The runtime checks shape only; every content
+rule is the gateway's. This runtime owns the contract, and the gateway mirrors
+`tests/fixtures/talk-track.*.json`. See [talk track](/lib/talk-track.md).

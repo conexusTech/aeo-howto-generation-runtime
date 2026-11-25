@@ -50,6 +50,12 @@ class Settings(BaseSettings):
     #: a model that did not call the tool.
     HOWTO_GENERATION_CAMPAIGN_EMAIL_MAX_TOKENS: int = Field(default=2000, ge=256, le=2000)
 
+    #: `task: "talk_track"`'s own budget (decision TT-4): one spoken talk track
+    #: (200 words at most) plus low-effort thinking. Its own setting rather than
+    #: the campaign email's, so either can be tuned without moving the other.
+    #: Not streamed, for the reason above; the same ceiling of 2000 holds.
+    HOWTO_GENERATION_TALK_TRACK_MAX_TOKENS: int = Field(default=1500, ge=256, le=2000)
+
     #: The build serving a request, echoed in the audit record.
     #:
     #: Stamped at deploy time from the image tag (the git SHA), so it identifies

@@ -1,5 +1,33 @@
 # Log
 
+## 2026-11-25
+
+### Update
+
+`task: "talk_track"` (`talk-track-task`, Meriwether CRM CRM-3; the runtime half of the gateway's talk
+track): the words a rep says when they call one customer about one finding, drafted from the seller, the
+rep, the customer and the finding as one nonce-tagged data block, shape-checked only (tool called, non-empty,
+no HTML, no control character, `\n` line endings), with `usage` on every answer including
+`MODEL_OUTPUT_INVALID`. This runtime fixes the contract (TT-2); the gateway mirrors
+`tests/fixtures/talk-track.*.json`, recorded by `scripts/record_talk_track_stub_fixtures.py` (`--check` runs
+in the suite). The customer's value is not sent and is refused at the top level and in `context` (TT-1). Its
+own budget, `HOWTO_GENERATION_TALK_TRACK_MAX_TOKENS`, 1500 (TT-4). The data-block escaping and the shape
+helpers moved from the campaign-email modules into `plain_text.py`, and the Bedrock call into
+`_emit_tool_call`, shared by both tasks; the campaign suite and its recordings are unchanged. Seeded
+`capabilities/talk-track-generation` and `qa/talk-track-generation` (TT-3). Not deployed; no real model has
+drafted a talk track. Break-proofs, each reverted: a fixed nonce, unescaped tags, the tool call unchecked,
+usage dropped from the refusal, the text logged, a lenient top level, a lenient `context` and a digit in the
+stub each took the talk-track suite red.
+
+Review decisions on `talk-track-task`, same day. (S1) A forced retry that raises after a billed prose answer
+now answers `GENERATION_FAILED` carrying the first call's usage, for both tasks, through `ModelCallFailed` in
+the shared `_emit_tool_call`; its log line carries the request id and both token counts. (N2) Every object of
+a `talk_track` request refuses an unknown key; `seller.voice_tone` alone stays free-form (N1, accepted). (N3)
+Invisible format characters (Unicode Cf) are removed from both tasks' answers before the shape checks. (N4)
+Date patterns take ASCII digits only (`[0-9]`), for both tasks: `٢٠٢٥` and `２０２５` were accepted before.
+Each task's `SYSTEM` is pinned by sha256 under its `PROMPT_VERSION`, and a test proves both budgets reach
+`BedrockChatModel` from the settings. Recordings unchanged for both tasks.
+
 ## 2026-11-04
 
 ### Update

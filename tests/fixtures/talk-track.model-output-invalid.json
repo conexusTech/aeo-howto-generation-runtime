@@ -1,0 +1,61 @@
+{
+  "request": {
+    "task": "talk_track",
+    "request_id": "3c9e7a51-2d4b-4f86-9a1e-5b7c0d2e4f61",
+    "organization_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    "limits": {
+      "min_words": 40,
+      "max_words": 200
+    },
+    "context": {
+      "seller": {
+        "organization_name": "Northfield Roofing",
+        "description": "Commercial and residential roofing in central Virginia.",
+        "industry": "Roofing",
+        "products": [
+          "Roof replacement",
+          "Roof repair"
+        ],
+        "voice_tone": {
+          "tone_formality": "friendly"
+        },
+        "location": {
+          "name": "Northfield Roofing Richmond",
+          "city": "Richmond",
+          "region": "VA"
+        }
+      },
+      "rep": {
+        "first_name": "Jordan"
+      },
+      "customer": {
+        "name": "Bramblewood Dental",
+        "city": "Richmond",
+        "region": "VA",
+        "relationship": "customer",
+        "last_sale_at": "2025-08-02",
+        "contact": {
+          "first_name": "Sarah",
+          "role": "Office manager"
+        }
+      },
+      "finding": {
+        "type": "building_permit",
+        "date": "2026-03-14",
+        "source_name": "Richmond permits",
+        "summary": "Building permit issued for a commercial roof replacement on the main office"
+      },
+      "instructions": "Keep it warm and brief."
+    }
+  },
+  "response": {
+    "error_code": "MODEL_OUTPUT_INVALID",
+    "message": "the model's answer failed a shape check: the model did not call the emit tool",
+    "usage": {
+      "input_tokens": 3668,
+      "output_tokens": 410,
+      "cache_read_tokens": 1450,
+      "cache_write_tokens": 1450
+    }
+  }
+}

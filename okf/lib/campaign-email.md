@@ -103,6 +103,9 @@ runtime still treats every string in it as untrusted data except
 
 `campaign_email.py` takes the model's subject and body as follows:
 
+- Every invisible format character (Unicode category Cf: zero-width, bidi
+  overrides, the byte-order mark, soft hyphens) is removed, from the subject
+  and the body.
 - Line endings become `\n` and surrounding whitespace is removed. In the body,
   trailing spaces on each line are dropped and runs of blank lines become one.
 - A subject or body that is missing or empty is refused.
@@ -152,7 +155,9 @@ is effort and never a smaller budget.
 The system half is one cached block. The first call is unforced; a prose answer
 gets one forced retry, and usage from both calls is summed. A model that never
 calls the tool is returned as such rather than raised, so the gateway reads
-`MODEL_OUTPUT_INVALID` and not `GENERATION_FAILED`. No new model client and no
+`MODEL_OUTPUT_INVALID` and not `GENERATION_FAILED`. A forced retry that raises
+after a billed first call answers `GENERATION_FAILED` carrying that first
+call's usage (the shared `_emit_tool_call` path, also the talk track's). No new model client and no
 new IAM grant: this is the same Mantle client and role as the other two tasks.
 
 ## The local stub

@@ -34,8 +34,9 @@ SectionType = Literal["intro", "step", "tip", "outro"]
 
 _INBOUND = ConfigDict(extra="ignore")
 _OUTBOUND = ConfigDict(extra="forbid")
-#: Inbound, refusing unknown keys. Only the top level of a `campaign_email`
-#: request uses it, because that contract says so; see `CampaignEmailRequest`.
+#: Inbound, refusing unknown keys. The top level of a `campaign_email`
+#: request, and every object of a `talk_track` request, use it, because those
+#: contracts say so; see `CampaignEmailRequest` and `TalkTrackRequest`.
 _INBOUND_STRICT = ConfigDict(extra="forbid")
 
 
@@ -102,9 +103,9 @@ class CorpusArticle(BaseModel):
     body: str
 
 
-#: The three jobs `POST /invocations` does. `article` is the default so every
+#: The jobs `POST /invocations` does. `article` is the default so every
 #: request written before `section_copy` existed means exactly what it meant.
-Task = Literal["article", "section_copy", "campaign_email"]
+Task = Literal["article", "section_copy", "campaign_email", "talk_track"]
 
 
 class GenerationRequest(BaseModel):
@@ -266,11 +267,12 @@ class ErrorResponse(BaseModel):
     error_code: str
     message: str
     #: What the failed attempt spent, when a model was called and it counts:
-    #: `campaign_email` sets it with `MODEL_OUTPUT_INVALID` (both calls, when
-    #: the forced retry ran), so the gateway settles a refused draft measured
-    #: rather than guessing (review round 1, Q-S6). Absent otherwise, and then
-    #: left OUT of the body, so every other answer is the two keys it always
-    #: was.
+    #: `campaign_email` and `talk_track` set it with `MODEL_OUTPUT_INVALID`
+    #: (both calls, when the forced retry ran), and with `GENERATION_FAILED`
+    #: when the forced retry raised after a billed first call, so the gateway
+    #: settles what was spent measured rather than guessing (review round 1,
+    #: Q-S6; security S1). Absent otherwise, and then left OUT of the body, so
+    #: every other answer is the two keys it always was.
     usage: TokenUsage | None = None
 
     @model_serializer(mode="wrap")
@@ -696,8 +698,9 @@ CAMPAIGN_STEPS: dict[str, tuple[str, ...]] = {
 #: An id the gateway sends: a UUID in practice. Restricted to an id's
 #: characters because ids reach log lines, where a newline would forge one.
 _ID_PATTERN = r"^[0-9A-Za-z][0-9A-Za-z-]{0,63}$"
-#: A finding's date at its own precision: a year, a month or a day.
-_FINDING_DATE_PATTERN = r"^\d{4}(-\d{2}(-\d{2})?)?$"
+#: A finding's date at its own precision: a year, a month or a day. ASCII
+#: digits only: the pattern engine's `\d` takes any script's digits.
+_FINDING_DATE_PATTERN = r"^[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?$"
 #: The most a `voice_tone` value may take, as JSON. It is the onboarding
 #: profile's section (an object) passed through, or a line of text.
 MAX_VOICE_TONE_JSON_CHARS = 5000
@@ -909,4 +912,176 @@ class CampaignEmailResponse(BaseModel):
     #: composes those, and its checker refuses a body that carries them.
     body: str
     audit: CampaignEmailAudit
+    usage: TokenUsage = Field(default_factory=TokenUsage)
+
+
+# ===========================================================================
+# task: "talk_track" — CRM-3 `talk-track-task` (the runtime half of the talk
+# track the gateway shows beside an existing customer's alert)
+#
+# What a rep says when they call one customer about one finding. Built on the
+# campaign-email pattern: the gateway sends the facts already sanitised, this
+# runtime treats EVERY string in `context` as untrusted data, shows it to the
+# model only inside one nonce-tagged data block (`talk_track_prompt`), and
+# checks the answer's SHAPE only. Every content rule (links, length, prices,
+# numbers, names) is the gateway's checker.
+#
+# 🔴 The customer's value is NOT part of this contract (decision TT-1): the
+# gateway shows it beside the talk track, and its `price` rule would hold any
+# amount the model wrote. Every object of the request refuses an unknown key
+# (only `seller.voice_tone` is free-form), so a value is refused rather than
+# ignored wherever a gateway starts sending it.
+#
+# This runtime fixes the contract (decision TT-2); the gateway mirrors
+# `tests/fixtures/talk-track.*.json`. String bounds are refusals, not cuts.
+# ===========================================================================
+
+#: A customer's last sale: a day, as the gateway stores it. ASCII digits only.
+_DAY_PATTERN = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+
+
+class TalkTrackLimits(BaseModel):
+    """What the gateway's checker will hold the talk track to, said up front.
+    The gateway sends 40 and 200."""
+
+    model_config = _INBOUND_STRICT
+
+    min_words: int = Field(ge=1, le=1000)
+    max_words: int = Field(ge=1, le=1000)
+
+    @model_validator(mode="after")
+    def _least_is_not_more_than_most(self) -> TalkTrackLimits:
+        if self.min_words > self.max_words:
+            raise ValueError("min_words must not be more than max_words")
+        return self
+
+
+class TalkTrackSellerLocation(BaseModel):
+    model_config = _INBOUND_STRICT
+
+    name: str = Field(max_length=300)
+    city: str | None = Field(default=None, max_length=200)
+    region: str | None = Field(default=None, max_length=200)
+
+
+class TalkTrackSeller(BaseModel):
+    """The rep's business, from its onboarding profile, and the location the
+    customer belongs to."""
+
+    model_config = _INBOUND_STRICT
+
+    organization_name: str = Field(max_length=300)
+    description: str | None = Field(default=None, max_length=5000)
+    industry: str | None = Field(default=None, max_length=300)
+    products: list[_Short] = Field(default_factory=list, max_length=10)
+    #: The onboarding profile's voice section, passed through, or a line of
+    #: text. Null when absent.
+    voice_tone: dict[str, Any] | str | None = None
+    location: TalkTrackSellerLocation
+
+    @field_validator("voice_tone")
+    @classmethod
+    def _voice_tone_is_bounded(cls, value: Any) -> Any:
+        if value is not None and len(json.dumps(value, ensure_ascii=False)) > MAX_VOICE_TONE_JSON_CHARS:
+            raise ValueError(f"voice_tone is longer than {MAX_VOICE_TONE_JSON_CHARS} characters")
+        return value
+
+
+class TalkTrackRep(BaseModel):
+    """The rep who makes the call."""
+
+    model_config = _INBOUND_STRICT
+
+    first_name: str | None = Field(default=None, max_length=100)
+
+
+class TalkTrackContact(BaseModel):
+    model_config = _INBOUND_STRICT
+
+    first_name: str | None = Field(default=None, max_length=100)
+    role: str | None = Field(default=None, max_length=200)
+
+
+class TalkTrackCustomer(BaseModel):
+    """The customer's business and the contact at it. Never an address, a
+    phone or what the customer is worth."""
+
+    model_config = _INBOUND_STRICT
+
+    name: str = Field(max_length=300)
+    city: str | None = Field(default=None, max_length=200)
+    region: str | None = Field(default=None, max_length=200)
+    relationship: Literal["prospect", "lead", "customer", "lapsed"]
+    #: `YYYY-MM-DD`, or null when nothing was ever sold.
+    last_sale_at: str | None = Field(default=None, pattern=_DAY_PATTERN)
+    contact: TalkTrackContact
+
+
+class TalkTrackFinding(BaseModel):
+    """The stored finding the call is about. Never its `detail`."""
+
+    model_config = _INBOUND_STRICT
+
+    type: str = Field(max_length=100)
+    #: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`: the precision the source gave.
+    date: str | None = Field(default=None, pattern=_FINDING_DATE_PATTERN)
+    source_name: str = Field(max_length=300)
+    summary: str = Field(max_length=1000)
+
+
+class TalkTrackContext(BaseModel):
+    """Every fact the talk track may use. Shown to the model as one JSON data
+    block, whole, exactly as validated here.
+
+    Strict at every level, like each object inside it: the contract is fixed
+    here and mirrored by the gateway, so an unknown key anywhere is a gateway
+    that drifted and is told so, and a value cannot arrive under any name
+    (TT-1). The one free-form value is `seller.voice_tone`, the onboarding
+    profile's own section passed through."""
+
+    model_config = _INBOUND_STRICT
+
+    seller: TalkTrackSeller
+    rep: TalkTrackRep
+    customer: TalkTrackCustomer
+    finding: TalkTrackFinding
+    #: The business's own guidance for talk tracks, or null. Followed only
+    #: where it does not conflict with the prompt's rules.
+    instructions: str | None = Field(default=None, max_length=2000)
+
+
+class TalkTrackRequest(BaseModel):
+    """`task: "talk_track"`. An unknown top-level key is refused, as for
+    `campaign_email`: the contract is fixed here and mirrored by the gateway,
+    so a gateway that drifts from it is told so rather than half-served."""
+
+    model_config = _INBOUND_STRICT
+
+    task: Literal["talk_track"]
+    #: The gateway's id for this talk track.
+    request_id: str = Field(pattern=_ID_PATTERN)
+    organization_id: str = Field(pattern=_ID_PATTERN)
+    limits: TalkTrackLimits
+    context: TalkTrackContext
+
+
+class TalkTrackAudit(BaseModel):
+    """What produced the talk track. The gateway keeps it beside the text."""
+
+    model_config = _OUTBOUND
+
+    model_id: str
+    prompt_version: str
+    build_version: str | None = None
+    organization_id: str
+
+
+class TalkTrackResponse(BaseModel):
+    model_config = _OUTBOUND
+
+    task: Literal["talk_track"] = "talk_track"
+    #: Plain text, `\n` line endings, paragraphs separated by a blank line,
+    #: surrounding whitespace removed.
+    talk_track: str
+    audit: TalkTrackAudit
     usage: TokenUsage = Field(default_factory=TokenUsage)

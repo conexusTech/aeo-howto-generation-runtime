@@ -37,6 +37,8 @@ from app.howto_generation.contracts import (
 )
 from app.howto_generation.prompt import PromptComposition
 from app.howto_generation.section_prompt import BrandFact, SectionCopyPrompt
+from app.howto_generation.talk_track_prompt import TOOL_NAME as TALK_TRACK_TOOL_NAME
+from app.howto_generation.talk_track_prompt import TalkTrackPrompt
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +91,42 @@ class DraftedCampaignEmail(BaseModel):
     usage: TokenUsage | None = None
 
 
+class ModelCallFailed(Exception):
+    """A model call raised after an earlier call for the same request had
+    already been billed: today, the forced retry of a short emit-tool call
+    whose unforced call answered in prose.
+
+    `usage` is what the billed calls spent, so the task can answer
+    `GENERATION_FAILED` carrying it and the gateway settles tokens that were
+    really spent. The original error is chained as `__cause__`. The message is
+    fixed text: it never carries the provider's error text, which can echo the
+    request.
+    """
+
+    def __init__(self, label: str, usage: TokenUsage) -> None:
+        super().__init__(f"{label}: a model call failed after an earlier call was billed")
+        self.usage = usage
+
+
+class DraftedTalkTrack(BaseModel):
+    """One talk track as the model produced it, before the shape checks.
+
+    `tool_called` False means the model never called the emit tool, which
+    `talk_track.handle` answers as `MODEL_OUTPUT_INVALID`. A talk track that
+    was not a string is None here, and fails the same way. Nothing in it is
+    trusted, and none of its text is ever logged.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    text: str | None = None
+    tool_called: bool = False
+    #: The model that drafted it, when the model knows; the audit falls back to
+    #: the configured id.
+    model_id: str | None = None
+    usage: TokenUsage | None = None
+
+
 class ChatModel(ABC):
     """Injectable model. Synchronous, matching the deterministic pipeline; the
     server dispatches it off the event loop."""
@@ -107,6 +145,11 @@ class ChatModel(ABC):
         `draft_section_copy`: a double without it answers `GENERATION_FAILED`."""
         raise NotImplementedError(f"{type(self).__name__} does not draft campaign emails")
 
+    def draft_talk_track(self, *, prompt: TalkTrackPrompt) -> DraftedTalkTrack:
+        """Draft one talk track. Not abstract, for the same reason as
+        `draft_section_copy`: a double without it answers `GENERATION_FAILED`."""
+        raise NotImplementedError(f"{type(self).__name__} does not draft talk tracks")
+
 
 class FakeChatModel(ChatModel):
     """Test double. Returns a scripted article, or a deterministic default."""
@@ -116,15 +159,18 @@ class FakeChatModel(ChatModel):
         article: GeneratedArticle | None = None,
         section_copy: DraftedSectionCopy | None = None,
         campaign_email: DraftedCampaignEmail | None = None,
+        talk_track: DraftedTalkTrack | None = None,
     ) -> None:
         self._article = article
         self._section_copy = section_copy
         self._campaign_email = campaign_email
+        self._talk_track = talk_track
         #: Every prompt it was called with, so tests can assert on what the
         #: model was actually told rather than only on what came back.
         self.calls: list[PromptComposition] = []
         self.section_calls: list[SectionCopyPrompt] = []
         self.campaign_calls: list[CampaignEmailPrompt] = []
+        self.talk_track_calls: list[TalkTrackPrompt] = []
 
     def draft_section_copy(self, *, prompt: SectionCopyPrompt) -> DraftedSectionCopy:
         self.section_calls.append(prompt)
@@ -137,6 +183,12 @@ class FakeChatModel(ChatModel):
         if self._campaign_email is not None:
             return self._campaign_email
         return stub_campaign_email(prompt)
+
+    def draft_talk_track(self, *, prompt: TalkTrackPrompt) -> DraftedTalkTrack:
+        self.talk_track_calls.append(prompt)
+        if self._talk_track is not None:
+            return self._talk_track
+        return stub_talk_track(prompt)
 
     def generate(self, *, prompt: PromptComposition) -> GeneratedArticle:
         self.calls.append(prompt)
@@ -557,6 +609,86 @@ def stub_campaign_email(prompt: CampaignEmailPrompt) -> DraftedCampaignEmail:
     )
 
 
+#: Says it is a stub without the words the gateway's model-voice rules refuse.
+_STUB_TALK_TRACK_NOTE = "This is a stub talk track, written without a model."
+_STUB_TALK_TRACK_FILLER = "This line is filler from the stub, so the talk track meets its length."
+_STUB_TALK_TRACK_QUESTION = "How is that going on your side so far?"
+_STUB_TALK_TRACK_NEXT_STEP = "A good next step would be a short follow-up conversation about it."
+
+
+def stub_talk_track(prompt: TalkTrackPrompt) -> DraftedTalkTrack:
+    """A deterministic talk track built from the request, for local runs.
+
+    An opener naming the rep (when given) and the business, a line saying it
+    is a stub, the finding quoted from a safe run of its summary (the same
+    `_stub_quote` the campaign stub uses: no digit, price, link shape,
+    urgency, discount, guarantee or opt-out word), why it matters for the
+    customer naming the seller's first product only (or no product at all),
+    one open question and one suggested next step. Filler reaches the least
+    words; words are cut to the most, the finding last.
+
+    🔴 **It writes no digit at all**, not even the finding's date or the last
+    sale: what a number may be is the gateway's `number` rule, and the stub's
+    recordings are what that rule is replayed on. It capitalises only a
+    sentence's first word and the names it copies from the data, so the
+    gateway's `unknown_name` reads nothing it was not given. Same request,
+    same talk track; `tests/fixtures/talk-track.stub.json` records it, and a
+    change here means re-recording (`scripts/record_talk_track_stub_fixtures.py`).
+    """
+    request = prompt.request
+    context = request.context
+    limits = request.limits
+
+    business = _one_line(context.seller.organization_name)
+    rep_name = _one_line(context.rep.first_name or "")
+    who = f"this is {rep_name} from {business}" if rep_name else f"this is {business} calling"
+    contact = _one_line(context.customer.contact.first_name or "")
+    opener = f"Hello {contact}, {who}." if contact else f"Hello, {who}."
+
+    quote = _stub_quote(context.finding.summary)
+    about = (
+        f'I am calling about "{_quoted_text(quote)}".'
+        if quote
+        else "I am calling about something that came up for your business recently."
+    )
+
+    customer = _one_line(context.customer.name)
+    products = [p for p in (_one_line(p) for p in context.seller.products) if p]
+    product = products[0].lower() if products else ""
+    why = (
+        f"It may matter for {customer}, and {product} is work we do."
+        if product
+        else f"It may matter for {customer}, and it is the kind of thing we help with."
+    )
+
+    # Display order. Each paragraph is a list of words, so the budget below can
+    # add and cut words without re-splitting anything.
+    paragraphs: dict[str, list[str]] = {
+        "opener": opener.split(),
+        "note": _STUB_TALK_TRACK_NOTE.split(),
+        "about": about.split(),
+        "why": why.split(),
+        "question": _STUB_TALK_TRACK_QUESTION.split(),
+        "next": _STUB_TALK_TRACK_NEXT_STEP.split(),
+        "filler": [],
+    }
+
+    def total() -> int:
+        return sum(len(words) for words in paragraphs.values())
+
+    filler = _STUB_TALK_TRACK_FILLER.split()
+    while total() < limits.min_words:
+        paragraphs["filler"].extend(filler)
+    # Cut from the end of the least needed paragraph first, the finding last.
+    for name in ("filler", "next", "note", "why", "question", "opener", "about"):
+        words = paragraphs[name]
+        while words and total() > limits.max_words:
+            words.pop()
+
+    text = "\n\n".join(" ".join(words) for words in paragraphs.values() if words)
+    return DraftedTalkTrack(text=text, tool_called=True, model_id=STUB_MODEL_ID)
+
+
 #: The four section types, in READING order — which is also the order the tool
 #: advertises them in, because the sequence is a hint the model uses and
 #: alphabetising it would throw that away. `in` works on a tuple, so the
@@ -753,6 +885,34 @@ _CAMPAIGN_EMAIL_TOOL: dict[str, Any] = {
     },
 }
 
+#: The talk-track envelope: the talk track, nothing else. A HINT, as for the
+#: other tools: `talk_track.handle` reads only this key, only as a string, and
+#: checks its shape.
+_TALK_TRACK_TOOL: dict[str, Any] = {
+    "name": TALK_TRACK_TOOL_NAME,
+    "description": (
+        "Emit the talk track. Call this exactly once; it is the only way the "
+        "talk track is delivered. Do not reply in prose instead; prose is discarded."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "talk_track": {
+                "type": "string",
+                "description": (
+                    "Plain text: the words the rep says, in short paragraphs "
+                    "separated by one blank line."
+                ),
+            },
+        },
+        "required": ["talk_track"],
+        "additionalProperties": False,
+    },
+}
+
+#: Effort for a talk track: a short spoken script, as rule-bound as an email.
+TALK_TRACK_EFFORT = "low"
+
 #: Effort for a campaign email: a short, rule-bound note, not an essay.
 #: `output_config.effort` is accepted by the Mantle endpoint (measured on the
 #: sibling runtime); `output_config.format` is the part it refuses.
@@ -775,6 +935,7 @@ class BedrockChatModel(ChatModel):
         aws_region: str,
         max_tokens: int = 32000,
         campaign_email_max_tokens: int = 2000,
+        talk_track_max_tokens: int = 1500,
     ) -> None:
         # Lazy: this module imports without the SDK present.
         from anthropic import AnthropicBedrockMantle
@@ -783,6 +944,7 @@ class BedrockChatModel(ChatModel):
         self._model_id = model_id
         self._max_tokens = max_tokens
         self._campaign_email_max_tokens = campaign_email_max_tokens
+        self._talk_track_max_tokens = talk_track_max_tokens
 
     def generate(self, *, prompt: PromptComposition) -> GeneratedArticle:
         stable, volatile = prompt.split()
@@ -833,60 +995,16 @@ class BedrockChatModel(ChatModel):
         Nothing of the model's text is logged: block types, stop reasons and
         token counts only.
         """
-        system: list[TextBlockParam] = [
-            {"type": "text", "text": prompt.system, "cache_control": {"type": "ephemeral"}}
-        ]
-        messages: list[MessageParam] = [{"role": "user", "content": prompt.user}]
-        max_tokens = self._campaign_email_max_tokens
-
-        # NOT streamed, unlike the article and section copy, and that is safe
-        # here rather than the trap `_stream_tool_call` documents: the SDK
-        # refuses a non-streaming call only when `max_tokens` could run past
-        # ten minutes, and this budget is at most 2000 (`config.py` refuses
-        # more), roughly a tenth of where that guard starts. Thinking still
-        # shares the allowance, so effort is low rather than the budget cut.
-        def create(**forced: Any) -> Any:
-            return self._client.messages.create(
-                model=self._model_id,
-                max_tokens=max_tokens,
-                thinking={"type": "adaptive"},
-                output_config={"effort": CAMPAIGN_EMAIL_EFFORT},
-                system=system,
-                messages=messages,
-                tools=[_CAMPAIGN_EMAIL_TOOL],
-                **forced,
-            )
-
-        # Unforced, for the reason in the model seam: forcing the tool
-        # suppresses thinking and costs accuracy.
-        response = create()
-        usage = _usage_from_response(response)
-        _log_answer("campaign email", response, max_tokens)
-        tool_use = next((b for b in response.content if b.type == "tool_use"), None)
-
-        if tool_use is None and _has_text(response):
-            logger.warning(
-                "campaign email: no tool call (stop_reason=%s) — retrying once with "
-                "tool_choice forced",
-                response.stop_reason,
-            )
-            response = create(tool_choice={"type": "tool", "name": CAMPAIGN_EMAIL_TOOL_NAME})
-            # Summed: the first call's tokens were really spent.
-            usage = usage + _usage_from_response(response)
-            _log_answer("campaign email (forced)", response, max_tokens)
-            tool_use = next((b for b in response.content if b.type == "tool_use"), None)
-
-        if tool_use is None:
-            logger.warning(
-                "campaign email: the model produced no tool call: stop_reason=%r, "
-                "blocks=%s, max_tokens=%s",
-                response.stop_reason,
-                [b.type for b in response.content],
-                max_tokens,
-            )
+        data, usage = self._emit_tool_call(
+            system_text=prompt.system,
+            user_text=prompt.user,
+            tool=_CAMPAIGN_EMAIL_TOOL,
+            effort=CAMPAIGN_EMAIL_EFFORT,
+            max_tokens=self._campaign_email_max_tokens,
+            label="campaign email",
+        )
+        if data is None:
             return DraftedCampaignEmail(tool_called=False, model_id=self._model_id, usage=usage)
-
-        data = tool_use.input if isinstance(tool_use.input, dict) else {}
         subject, body = data.get("subject"), data.get("body")
         return DraftedCampaignEmail(
             subject=subject if isinstance(subject, str) else None,
@@ -895,6 +1013,118 @@ class BedrockChatModel(ChatModel):
             model_id=self._model_id,
             usage=usage,
         )
+
+    def draft_talk_track(self, *, prompt: TalkTrackPrompt) -> DraftedTalkTrack:
+        """One talk track through `_TALK_TRACK_TOOL`, on the campaign-email
+        path (`_emit_tool_call`): the rules as one cached system block, the
+        data in the user turn, unforced then one forced retry, not streamed,
+        low effort, its own budget. Nothing of the model's text is logged."""
+        data, usage = self._emit_tool_call(
+            system_text=prompt.system,
+            user_text=prompt.user,
+            tool=_TALK_TRACK_TOOL,
+            effort=TALK_TRACK_EFFORT,
+            max_tokens=self._talk_track_max_tokens,
+            label="talk track",
+        )
+        if data is None:
+            return DraftedTalkTrack(tool_called=False, model_id=self._model_id, usage=usage)
+        text = data.get("talk_track")
+        return DraftedTalkTrack(
+            text=text if isinstance(text, str) else None,
+            tool_called=True,
+            model_id=self._model_id,
+            usage=usage,
+        )
+
+    def _emit_tool_call(
+        self,
+        *,
+        system_text: str,
+        user_text: str,
+        tool: dict[str, Any],
+        effort: str,
+        max_tokens: int,
+        label: str,
+    ) -> tuple[dict[str, Any] | None, TokenUsage]:
+        """One short emit-tool call: the tool's input, or None when the model
+        never called it, and the usage of every call made.
+
+        The system half is ONE block, the cache breakpoint: it holds the rules
+        only, byte-identical for every request. The data travels in the user
+        turn. The unforced first call and the one forced retry follow
+        `_stream_tool_call` and the model seam's reasons; the difference is
+        that a model that never calls the tool is a returned None, which the
+        task answers `MODEL_OUTPUT_INVALID`, rather than a raise answered
+        `GENERATION_FAILED`. A tool input that is not an object is `{}`.
+
+        A forced retry that raises becomes `ModelCallFailed` carrying the first
+        call's usage, which the task answers `GENERATION_FAILED` with that
+        usage. A first call that raises is raised as it is: nothing is known to
+        have been spent.
+
+        Nothing of the model's text is logged: block types, stop reasons and
+        token counts only.
+        """
+        system: list[TextBlockParam] = [
+            {"type": "text", "text": system_text, "cache_control": {"type": "ephemeral"}}
+        ]
+        messages: list[MessageParam] = [{"role": "user", "content": user_text}]
+
+        # NOT streamed, unlike the article and section copy, and that is safe
+        # here rather than the trap `_stream_tool_call` documents: the SDK
+        # refuses a non-streaming call only when `max_tokens` could run past
+        # ten minutes, and these budgets are at most 2000 (`config.py` refuses
+        # more), roughly a tenth of where that guard starts. Thinking still
+        # shares the allowance, so effort is low rather than the budget cut.
+        def create(**forced: Any) -> Any:
+            return self._client.messages.create(
+                model=self._model_id,
+                max_tokens=max_tokens,
+                thinking={"type": "adaptive"},
+                output_config={"effort": effort},
+                system=system,
+                messages=messages,
+                tools=[tool],
+                **forced,
+            )
+
+        # Unforced, for the reason in the model seam: forcing the tool
+        # suppresses thinking and costs accuracy.
+        response = create()
+        usage = _usage_from_response(response)
+        _log_answer(label, response, max_tokens)
+        tool_use = next((b for b in response.content if b.type == "tool_use"), None)
+
+        if tool_use is None and _has_text(response):
+            logger.warning(
+                "%s: no tool call (stop_reason=%s) — retrying once with "
+                "tool_choice forced",
+                label,
+                response.stop_reason,
+            )
+            try:
+                response = create(tool_choice={"type": "tool", "name": tool["name"]})
+            except Exception as exc:
+                # The first call was billed; a plain raise would lose that.
+                raise ModelCallFailed(label, usage) from exc
+            # Summed: the first call's tokens were really spent.
+            usage = usage + _usage_from_response(response)
+            _log_answer(f"{label} (forced)", response, max_tokens)
+            tool_use = next((b for b in response.content if b.type == "tool_use"), None)
+
+        if tool_use is None:
+            logger.warning(
+                "%s: the model produced no tool call: stop_reason=%r, "
+                "blocks=%s, max_tokens=%s",
+                label,
+                response.stop_reason,
+                [b.type for b in response.content],
+                max_tokens,
+            )
+            return None, usage
+
+        return (tool_use.input if isinstance(tool_use.input, dict) else {}), usage
 
     def _stream_tool_call(
         self,
@@ -1250,6 +1480,7 @@ def get_chat_model(
     aws_region: str,
     max_tokens: int,
     campaign_email_max_tokens: int = 2000,
+    talk_track_max_tokens: int = 1500,
 ) -> ChatModel:
     """Build the production model. Called by the server entry."""
     return BedrockChatModel(
@@ -1257,4 +1488,5 @@ def get_chat_model(
         aws_region=aws_region,
         max_tokens=max_tokens,
         campaign_email_max_tokens=campaign_email_max_tokens,
+        talk_track_max_tokens=talk_track_max_tokens,
     )

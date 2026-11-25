@@ -46,7 +46,9 @@ A [campaign email](/lib/campaign-email.md) is the exception: its own budget is
 2000 tokens at most (`HOWTO_GENERATION_CAMPAIGN_EMAIL_MAX_TOKENS`), at low
 effort, in one call that is not streamed because it is far below the SDK's
 ten-minute guard. Its cached prefix is the rules alone, since the facts differ
-on every email.
+on every email. A [talk track](/lib/talk-track.md) takes the same path with its
+own budget, `HOWTO_GENERATION_TALK_TRACK_MAX_TOKENS` (1500 by default, 2000 at
+most).
 
 The stable prompt prefix — baseline instructions plus the org context — carries
 the cache marker. One shop typically gets several articles from different

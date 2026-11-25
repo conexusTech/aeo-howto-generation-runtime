@@ -12,6 +12,7 @@ stub drafts something the gateway can run end to end. Every content rule
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import logging
 import re
@@ -258,6 +259,12 @@ class TestRequestValidation:
         with pytest.raises(ValidationError):
             request({"finding.date": date})
 
+    @pytest.mark.parametrize("date", ["٢٠٢٥", "２０２５-１０", "२०२५-१०-१४"])
+    def test_a_finding_date_in_other_digits_is_refused(self, date: str) -> None:
+        # ASCII digits only: `\d` would take any script's digits.
+        with pytest.raises(ValidationError):
+            request({"finding.date": date})
+
     def test_a_request_with_no_finding_parses(self) -> None:
         assert request({"finding": None}).context.finding is None
 
@@ -298,9 +305,23 @@ def compose(req: CampaignEmailRequest | None = None) -> campaign_prompt.Campaign
     return campaign_prompt.compose(req or request())
 
 
+#: sha256 of `campaign_prompt.SYSTEM`, by `PROMPT_VERSION`.
+SYSTEM_PINS = {
+    "campaign-email-1": "b5e5141bb44b5e26fee383b31be5338b3ec9cd550e049d4278df9f2f08e02a28",
+}
+
+
 class TestThePrompt:
     def test_the_prompt_version(self) -> None:
         assert campaign_prompt.PROMPT_VERSION == "campaign-email-1"
+
+    def test_the_system_half_is_pinned_to_its_version(self) -> None:
+        # A wording change without a version bump fails here: the audit's
+        # `prompt_version` must name exactly the rules the model was given.
+        digest = hashlib.sha256(campaign_prompt.SYSTEM.encode("utf-8")).hexdigest()
+        assert SYSTEM_PINS.get(campaign_prompt.PROMPT_VERSION) == digest, (
+            "campaign_prompt.SYSTEM changed: bump PROMPT_VERSION and pin the new digest"
+        )
 
     def test_the_system_half_is_byte_stable_across_requests(self) -> None:
         # It is the cached half: nothing of one request may be in it.
@@ -515,6 +536,25 @@ class TestHandle:
     def test_an_html_subject_is_model_output_invalid(self) -> None:
         error = refused(request(), scripted(subject="<b>Your permit</b>"))
         assert error.error_code == "MODEL_OUTPUT_INVALID"
+
+    @pytest.mark.parametrize(
+        "invisible", ["\u200b", "\u200d", "\u202e", "\u2066", "\ufeff", "\u2060", "\u00ad"]
+    )
+    def test_invisible_format_characters_are_removed(self, invisible: str) -> None:
+        result = run(
+            request(),
+            scripted(
+                subject=f"{invisible}Your kitchen{invisible} permit",
+                body=f"Hi Rosa,{invisible}\n\nAbout your per{invisible}mit.{invisible}",
+            ),
+        )
+        assert result.subject == "Your kitchen permit"
+        assert result.body == "Hi Rosa,\n\nAbout your permit."
+
+    def test_a_subject_of_only_invisible_characters_is_empty(self) -> None:
+        error = refused(request(), scripted(subject="\u200b\ufeff"))
+        assert error.error_code == "MODEL_OUTPUT_INVALID"
+        assert "empty" in error.message
 
     def test_CONTROL_angle_brackets_that_are_not_tags_pass(self) -> None:
         body = GOOD_BODY + "\n\nA trap takes < 2 hours, and 3 > 2."
@@ -795,7 +835,10 @@ def _bedrock_with(
 
     def create(**kwargs: Any) -> Any:
         calls.append(kwargs)
-        return queue.pop(0)
+        answer = queue.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
     def stream(**kwargs: Any) -> Any:
         raise AssertionError("a campaign email is not streamed")
@@ -850,6 +893,27 @@ class TestBedrockCampaignPath:
         # Both calls were spent, and the refusal says so (Q-S6).
         assert error.usage is not None
         assert (error.usage.input_tokens, error.usage.output_tokens) == (14, 6)
+
+    def test_a_forced_retry_that_raises_is_generation_failed_with_the_first_call_s_usage(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # The unforced call answered in prose and was billed; the forced retry
+        # then failed. The tokens were spent, so the failure carries them.
+        from app.howto_generation.contracts import TokenUsage
+
+        bedrock, calls = _bedrock_with(
+            [_prose_response("BODY-SENTINEL prose"), RuntimeError("throttled BODY-SENTINEL")]
+        )
+        req = request()
+        with caplog.at_level(logging.DEBUG):
+            error = refused(req, bedrock)
+        assert len(calls) == 2
+        assert error.error_code == "GENERATION_FAILED"
+        assert error.usage == TokenUsage(input_tokens=7, output_tokens=3)
+        assert "BODY-SENTINEL" not in error.message
+        assert "BODY-SENTINEL" not in caplog.text
+        assert req.request_id in caplog.text
+        assert "input_tokens=7" in caplog.text and "output_tokens=3" in caplog.text
 
     def test_nothing_at_all_is_not_retried(self) -> None:
         empty = SimpleNamespace(stop_reason="max_tokens", content=[], usage=_usage())

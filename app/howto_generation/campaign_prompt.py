@@ -26,10 +26,10 @@ every rule on whatever comes back, and this runtime checks shape only
 
 from __future__ import annotations
 
-import json
 import secrets
 from dataclasses import dataclass
 
+from app.howto_generation import plain_text
 from app.howto_generation.contracts import CampaignEmailContext, CampaignEmailRequest
 
 PROMPT_VERSION = "campaign-email-1"
@@ -166,11 +166,6 @@ _CALLS_TO_ACTION = {
     "call": "call (invite the reader to call seller.location.phone, written exactly as given)",
 }
 
-#: Escaped inside the JSON so that no string in the data can write a tag. Both
-#: are legal JSON escapes, so the block still decodes to exactly what was sent.
-_TAG_ESCAPES = (("<", "\\u003c"), (">", "\\u003e"))
-
-
 @dataclass(frozen=True)
 class CampaignEmailPrompt:
     """The composed prompt: the cached system half, the user turn and the
@@ -186,10 +181,7 @@ class CampaignEmailPrompt:
 def data_json(context: CampaignEmailContext) -> str:
     """The context as the JSON the model is shown: every declared field,
     exactly as validated, with `<` and `>` escaped."""
-    text = json.dumps(context.model_dump(mode="json"), ensure_ascii=False, indent=2)
-    for character, escape in _TAG_ESCAPES:
-        text = text.replace(character, escape)
-    return text
+    return plain_text.escaped_json(context.model_dump(mode="json"))
 
 
 def _body_words(least: int, most: int) -> str:
