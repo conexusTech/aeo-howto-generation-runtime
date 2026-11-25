@@ -17,14 +17,26 @@ and should fail loudly rather than reach a gateway that will ignore it.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+import json
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 SectionType = Literal["intro", "step", "tip", "outro"]
 
 _INBOUND = ConfigDict(extra="ignore")
 _OUTBOUND = ConfigDict(extra="forbid")
+#: Inbound, refusing unknown keys. Only the top level of a `campaign_email`
+#: request uses it, because that contract says so; see `CampaignEmailRequest`.
+_INBOUND_STRICT = ConfigDict(extra="forbid")
 
 
 class Section(BaseModel):
@@ -90,9 +102,9 @@ class CorpusArticle(BaseModel):
     body: str
 
 
-#: The two jobs `POST /invocations` does. `article` is the default so every
+#: The three jobs `POST /invocations` does. `article` is the default so every
 #: request written before `section_copy` existed means exactly what it meant.
-Task = Literal["article", "section_copy"]
+Task = Literal["article", "section_copy", "campaign_email"]
 
 
 class GenerationRequest(BaseModel):
@@ -253,6 +265,20 @@ class ErrorResponse(BaseModel):
 
     error_code: str
     message: str
+    #: What the failed attempt spent, when a model was called and it counts:
+    #: `campaign_email` sets it with `MODEL_OUTPUT_INVALID` (both calls, when
+    #: the forced retry ran), so the gateway settles a refused draft measured
+    #: rather than guessing (review round 1, Q-S6). Absent otherwise, and then
+    #: left OUT of the body, so every other answer is the two keys it always
+    #: was.
+    usage: TokenUsage | None = None
+
+    @model_serializer(mode="wrap")
+    def _no_usage_key_when_absent(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if data.get("usage") is None:
+            data.pop("usage", None)
+        return data
 
 
 # ===========================================================================
@@ -628,4 +654,259 @@ class SectionCopyResponse(BaseModel):
     edit_policy: Literal["preserve", "discard"]
     similarity: SectionSimilarity
     audit: SectionCopyAudit
+    usage: TokenUsage = Field(default_factory=TokenUsage)
+
+
+# ===========================================================================
+# task: "campaign_email" — CRM-3 `ai-drafted-campaign-emails` (runtime half)
+#
+# One email of a campaign: a short plain-text note from a business to one
+# person about one finding. The gateway sends the facts already sanitised
+# (NFKC, control / zero-width / bidi characters stripped, lengths capped, URLs
+# in untrusted text replaced); this runtime still treats every `context`
+# string except `cta.booking_link` and `seller.website` as untrusted data,
+# shows it to the model only inside one nonce-tagged data block
+# (`campaign_prompt`), and checks the answer's SHAPE only. Every content rule
+# (prices, names, links, the finding quoted, the footer) is the gateway's
+# checker, which runs on whatever comes back.
+#
+# String bounds below are refusals, not cuts: they sit well above the
+# gateway's own caps, so meeting one is a contract breach to be told about,
+# and a value is never silently shortened on its way to the model. A booking
+# link cut short would be a wrong link.
+# ===========================================================================
+
+CampaignLane = Literal["R", "T"]
+CampaignWorkflow = Literal["new_prospect", "existing_customer"]
+CampaignStep = Literal[
+    "first",
+    "not_opened",
+    "opened_no_click",
+    "follow_up",
+    "clicked",
+    "last",
+    "customer_email",
+]
+#: The steps each workflow has. `existing_customer` is one email a rep asks for.
+CAMPAIGN_STEPS: dict[str, tuple[str, ...]] = {
+    "new_prospect": ("first", "not_opened", "opened_no_click", "follow_up", "clicked", "last"),
+    "existing_customer": ("customer_email",),
+}
+
+#: An id the gateway sends: a UUID in practice. Restricted to an id's
+#: characters because ids reach log lines, where a newline would forge one.
+_ID_PATTERN = r"^[0-9A-Za-z][0-9A-Za-z-]{0,63}$"
+#: A finding's date at its own precision: a year, a month or a day.
+_FINDING_DATE_PATTERN = r"^\d{4}(-\d{2}(-\d{2})?)?$"
+#: The most a `voice_tone` value may take, as JSON. It is the onboarding
+#: profile's section (an object) passed through, or a line of text.
+MAX_VOICE_TONE_JSON_CHARS = 5000
+
+_Short = Annotated[str, Field(max_length=300)]
+
+
+class CampaignEmailLimits(BaseModel):
+    """What the gateway's checker will hold the draft to, said up front."""
+
+    model_config = _INBOUND
+
+    subject_max_chars: int = Field(ge=1, le=300)
+    body_min_words: int = Field(ge=0, le=1000)
+    body_max_words: int = Field(ge=1, le=1000)
+
+    @model_validator(mode="after")
+    def _least_is_not_more_than_most(self) -> CampaignEmailLimits:
+        if self.body_min_words > self.body_max_words:
+            raise ValueError("body_min_words must not be more than body_max_words")
+        return self
+
+
+class CampaignSellerLocation(BaseModel):
+    model_config = _INBOUND
+
+    name: str = Field(max_length=300)
+    city: str | None = Field(default=None, max_length=200)
+    region: str | None = Field(default=None, max_length=200)
+    phone: str | None = Field(default=None, max_length=50)
+
+
+class CampaignSeller(BaseModel):
+    """The sending business, from its onboarding profile, and the location the
+    email goes out from."""
+
+    model_config = _INBOUND
+
+    organization_name: str = Field(max_length=300)
+    description: str | None = Field(default=None, max_length=5000)
+    industry: str | None = Field(default=None, max_length=300)
+    #: Trusted: the organization's own site, set by the business.
+    website: str | None = Field(default=None, max_length=1000)
+    products: list[_Short] = Field(default_factory=list, max_length=10)
+    #: The onboarding profile's voice section, passed through (an object such
+    #: as `{"tone_formality": "formal"}`), or a line of text. Null when absent.
+    voice_tone: dict[str, Any] | str | None = None
+    location: CampaignSellerLocation
+    sender_name: str = Field(max_length=300)
+
+    @field_validator("voice_tone")
+    @classmethod
+    def _voice_tone_is_bounded(cls, value: Any) -> Any:
+        if value is not None and len(json.dumps(value, ensure_ascii=False)) > MAX_VOICE_TONE_JSON_CHARS:
+            raise ValueError(f"voice_tone is longer than {MAX_VOICE_TONE_JSON_CHARS} characters")
+        return value
+
+
+class CampaignFinding(BaseModel):
+    """The stored finding the email is about. Never its `detail`."""
+
+    model_config = _INBOUND
+
+    type: str = Field(max_length=100)
+    #: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`: the precision the source gave.
+    date: str | None = Field(default=None, pattern=_FINDING_DATE_PATTERN)
+    source_name: str = Field(max_length=300)
+    summary: str = Field(max_length=1000)
+
+
+class CampaignContact(BaseModel):
+    model_config = _INBOUND
+
+    first_name: str | None = Field(default=None, max_length=100)
+    role: str | None = Field(default=None, max_length=200)
+
+
+class CampaignRecord(BaseModel):
+    """Who the email is to: a prospect's or a customer's business, and the
+    contact at it. Never an address or a phone."""
+
+    model_config = _INBOUND
+
+    kind: Literal["prospect", "customer"]
+    name: str = Field(max_length=300)
+    city: str | None = Field(default=None, max_length=200)
+    region: str | None = Field(default=None, max_length=200)
+    relationship: Literal["prospect", "lead", "customer", "lapsed"]
+    last_sale_at: str | None = Field(default=None, max_length=40)
+    contact: CampaignContact = Field(default_factory=CampaignContact)
+
+
+class CampaignLocalProof(BaseModel):
+    """How many customers the sending location has, when there are enough to
+    say (the gateway decides), and the ones marked as willing to be named."""
+
+    model_config = _INBOUND
+
+    count: int | None = Field(default=None, ge=0)
+    area: str | None = Field(default=None, max_length=200)
+    references: list[_Short] = Field(default_factory=list, max_length=3)
+
+
+class CampaignPriorEmail(BaseModel):
+    """An email of this sequence already sent, oldest first."""
+
+    model_config = _INBOUND
+
+    step: str = Field(max_length=40)
+    sent_at: str = Field(max_length=40)
+    subject: str = Field(max_length=500)
+    body: str = Field(max_length=10000)
+
+
+class CampaignSequence(BaseModel):
+    model_config = _INBOUND
+
+    step_number: int = Field(ge=1, le=20)
+    engagement: Literal["none", "opened", "clicked"]
+    #: At most four, the most the gateway's inputs send (its plan's "up to 4
+    #: prior emails"); the contract itself names no bound.
+    prior: list[CampaignPriorEmail] = Field(default_factory=list, max_length=4)
+
+
+class CampaignCallToAction(BaseModel):
+    model_config = _INBOUND
+
+    kind: Literal["reply", "book", "call"]
+    #: The business's wording for the call to action, or null.
+    text: str | None = Field(default=None, max_length=500)
+    #: Trusted: the business's own booking page. Required for `book`.
+    booking_link: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def _book_has_a_link(self) -> CampaignCallToAction:
+        # A booking call to action with nowhere to book cannot be written; a
+        # model asked for one would have to invent the link.
+        if self.kind == "book" and not (self.booking_link and self.booking_link.strip()):
+            raise ValueError("cta.kind 'book' needs a booking_link")
+        return self
+
+
+class CampaignEmailContext(BaseModel):
+    """Every fact the email may use. Shown to the model as one JSON data
+    block, whole, exactly as validated here."""
+
+    model_config = _INBOUND
+
+    seller: CampaignSeller
+    finding: CampaignFinding | None = None
+    record: CampaignRecord
+    local_proof: CampaignLocalProof = Field(default_factory=CampaignLocalProof)
+    sequence: CampaignSequence
+    cta: CampaignCallToAction
+    #: The business's own instructions for this step, or null. Followed only
+    #: where they do not conflict with the prompt's rules.
+    instructions: str | None = Field(default=None, max_length=4000)
+    #: A rep's note on a regenerate, or null. Same standing as `instructions`.
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class CampaignEmailRequest(BaseModel):
+    """`task: "campaign_email"`. Unlike the other two tasks, an unknown
+    TOP-LEVEL key is refused: the contract was fixed for both halves at once,
+    and a gateway that drifts from it is told so rather than half-served.
+    Nested objects ignore an unknown key, and a key they ignore is never shown
+    to the model, because the data block is built from what is declared here."""
+
+    model_config = _INBOUND_STRICT
+
+    task: Literal["campaign_email"]
+    #: The gateway's draft id.
+    request_id: str = Field(pattern=_ID_PATTERN)
+    organization_id: str = Field(pattern=_ID_PATTERN)
+    lane: CampaignLane
+    workflow: CampaignWorkflow
+    step: CampaignStep
+    limits: CampaignEmailLimits
+    context: CampaignEmailContext
+
+    @model_validator(mode="after")
+    def _step_is_one_of_its_workflow(self) -> CampaignEmailRequest:
+        if self.step not in CAMPAIGN_STEPS[self.workflow]:
+            raise ValueError(
+                f"step {self.step!r} is not a step of workflow {self.workflow!r}"
+            )
+        return self
+
+
+class CampaignEmailAudit(BaseModel):
+    """What produced the draft. The gateway keeps it with every version."""
+
+    model_config = _OUTBOUND
+
+    model_id: str
+    prompt_version: str
+    build_version: str | None = None
+    organization_id: str
+
+
+class CampaignEmailResponse(BaseModel):
+    model_config = _OUTBOUND
+
+    task: Literal["campaign_email"] = "campaign_email"
+    #: One line, surrounding whitespace removed.
+    subject: str
+    #: Plain text, `\n` line endings, paragraphs separated by a blank line. No
+    #: signature, footer, unsubscribe wording or postal address: the gateway
+    #: composes those, and its checker refuses a body that carries them.
+    body: str
+    audit: CampaignEmailAudit
     usage: TokenUsage = Field(default_factory=TokenUsage)

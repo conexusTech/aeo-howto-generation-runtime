@@ -9,10 +9,11 @@ timestamp: 2026-09-03
 
 # POST /invocations
 
-Two tasks. `task` absent or `"article"`: one article, generated or regenerated,
+Three tasks. `task` absent or `"article"`: one article, generated or regenerated,
 described below. `task: "section_copy"`: copy for one section of an
 organization's site; its request, response and rules are in
-[section copy](/lib/section-copy.md).
+[section copy](/lib/section-copy.md). `task: "campaign_email"`: one campaign
+email for Meriwether CRM; see [campaign email](/lib/campaign-email.md).
 
 One article, generated or regenerated. Called by the gateway,
 [aeo-backend](aeo-backend:/service.md), which assembles the request from the
@@ -37,7 +38,9 @@ session id share nothing.
 
 Unknown fields are **ignored, not rejected**. The gateway's context DTO gains
 fields regularly, and a runtime that rejects an unknown key turns every additive
-gateway change into an outage in a repo nobody touched.
+gateway change into an outage in a repo nobody touched. The exception is
+`campaign_email`, which refuses an unknown top-level key: its contract was
+fixed for both halves at once.
 
 ## Response
 
@@ -55,7 +58,12 @@ it should surface to an operator and a fault it should retry survives the trip.
 | `EMPTY_ARTICLE` | The model produced no usable sections. Retrying is the gateway's decision |
 | `BASELINE_REQUIRED` | A regeneration, or a section draft with `current_fields`, arrived without `generated_baseline` |
 | `INVALID_EDIT_POLICY` | `edit_policy` was neither `preserve` nor `discard` |
+| `MODEL_OUTPUT_INVALID` | `campaign_email` only: the model's answer failed a shape check (an empty part, a subject on more than one line, an HTML tag, a control character), or the model never called the emit tool. The message names the check and never quotes the model. The answer also carries `usage`, the tokens the attempt spent (both calls when the forced retry ran) |
 | `GENERATION_FAILED` | Anything unexpected. **The message is deliberately uninformative** — the gateway relays this body onward and a failure can carry fragments of tenant-authored context. The traceback stays in the runtime logs |
+
+An error is `{error_code, message}`. Only `MODEL_OUTPUT_INVALID` adds a third
+key, `usage` (the same `TokenUsage` shape as a success's); every other error
+answer is those two keys and nothing else.
 
 A success carries `title`, `sections`, `slots`, `similarity`, `regeneration`
 (regeneration only), `audit` and `usage`.
@@ -95,3 +103,19 @@ Response: `task`, `fields`, `field_notes` (`inputs_used` per field), `refused`
 draft's list of notes: voice tells, then `claim:<family> (<field>)` and
 `disagreement:<line>` (see [section copy](/lib/section-copy.md)). Notes never
 remove a field.
+
+## Campaign email, in brief
+
+Request: `task`, `request_id`, `organization_id`, `lane` (`R` / `T`),
+`workflow` (`new_prospect` / `existing_customer`), `step` (`first`,
+`not_opened`, `opened_no_click`, `follow_up`, `clicked`, `last`; or
+`customer_email` for `existing_customer`), `limits` (`subject_max_chars`,
+`body_min_words`, `body_max_words`) and `context` (`seller`, `finding` or null,
+`record`, `local_proof`, `sequence`, `cta`, `instructions`, `note`). An unknown
+top-level key is refused.
+
+Response: `task`, `subject` (one line), `body` (plain text, paragraphs separated
+by a blank line, no signature, footer, unsubscribe wording or postal address),
+`audit` (`model_id`, `prompt_version`, `build_version`, `organization_id`) and
+`usage`. The runtime checks shape only; every content rule is the gateway's.
+See [campaign email](/lib/campaign-email.md).

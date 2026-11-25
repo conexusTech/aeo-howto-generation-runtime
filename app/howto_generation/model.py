@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections import Counter
 from collections.abc import Sequence
 from abc import ABC, abstractmethod
@@ -26,6 +27,8 @@ from pydantic import BaseModel, ConfigDict, Field
 if TYPE_CHECKING:
     from anthropic.types import MessageParam, TextBlockParam
 
+from app.howto_generation.campaign_prompt import TOOL_NAME as CAMPAIGN_EMAIL_TOOL_NAME
+from app.howto_generation.campaign_prompt import CampaignEmailPrompt
 from app.howto_generation.contracts import (
     Section,
     SectionItemField,
@@ -66,6 +69,26 @@ class DraftedSectionCopy(BaseModel):
     usage: TokenUsage | None = None
 
 
+class DraftedCampaignEmail(BaseModel):
+    """One campaign email as the model produced it, before the shape checks.
+
+    `tool_called` False means the model never called the emit tool, which
+    `campaign_email.handle` answers as `MODEL_OUTPUT_INVALID`. A part that was
+    not a string is None here, and fails the same way. Nothing in it is
+    trusted, and none of its text is ever logged.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    subject: str | None = None
+    body: str | None = None
+    tool_called: bool = False
+    #: The model that drafted it, when the model knows; the audit falls back to
+    #: the configured id.
+    model_id: str | None = None
+    usage: TokenUsage | None = None
+
+
 class ChatModel(ABC):
     """Injectable model. Synchronous, matching the deterministic pipeline; the
     server dispatches it off the event loop."""
@@ -79,6 +102,11 @@ class ChatModel(ABC):
         failure the server reports as `GENERATION_FAILED`."""
         raise NotImplementedError(f"{type(self).__name__} does not draft section copy")
 
+    def draft_campaign_email(self, *, prompt: CampaignEmailPrompt) -> DraftedCampaignEmail:
+        """Draft one campaign email. Not abstract, for the same reason as
+        `draft_section_copy`: a double without it answers `GENERATION_FAILED`."""
+        raise NotImplementedError(f"{type(self).__name__} does not draft campaign emails")
+
 
 class FakeChatModel(ChatModel):
     """Test double. Returns a scripted article, or a deterministic default."""
@@ -87,19 +115,28 @@ class FakeChatModel(ChatModel):
         self,
         article: GeneratedArticle | None = None,
         section_copy: DraftedSectionCopy | None = None,
+        campaign_email: DraftedCampaignEmail | None = None,
     ) -> None:
         self._article = article
         self._section_copy = section_copy
+        self._campaign_email = campaign_email
         #: Every prompt it was called with, so tests can assert on what the
         #: model was actually told rather than only on what came back.
         self.calls: list[PromptComposition] = []
         self.section_calls: list[SectionCopyPrompt] = []
+        self.campaign_calls: list[CampaignEmailPrompt] = []
 
     def draft_section_copy(self, *, prompt: SectionCopyPrompt) -> DraftedSectionCopy:
         self.section_calls.append(prompt)
         if self._section_copy is not None:
             return self._section_copy
         return stub_section_copy(prompt)
+
+    def draft_campaign_email(self, *, prompt: CampaignEmailPrompt) -> DraftedCampaignEmail:
+        self.campaign_calls.append(prompt)
+        if self._campaign_email is not None:
+            return self._campaign_email
+        return stub_campaign_email(prompt)
 
     def generate(self, *, prompt: PromptComposition) -> GeneratedArticle:
         self.calls.append(prompt)
@@ -295,6 +332,231 @@ def stub_section_copy(prompt: SectionCopyPrompt) -> DraftedSectionCopy:
     return DraftedSectionCopy(fields=fields)
 
 
+#: What the stub reports as the model that drafted it, so a stub draft kept by
+#: the gateway can never be mistaken for a real model's.
+STUB_MODEL_ID = "stub"
+
+#: One fixed line per step, so a follow-up's stub body is never the same as
+#: the email before it (the gateway's `same_as_prior` check). None of them
+#: names a call to action, so the one the request asks for is the only one.
+_STUB_STEP_LINES = {
+    "first": "This is the first note in this sequence.",
+    "not_opened": "This follows the earlier note, which may have been missed.",
+    "opened_no_click": "This follows the earlier note with one more reason to talk.",
+    "follow_up": "This follows the earlier note.",
+    "clicked": "This follows up on the interest shown in the earlier note.",
+    "last": "This is the last note in this sequence.",
+    "customer_email": "This is a note for a customer of the business.",
+}
+#: Says it is a stub without the words the gateway's `echo` rule refuses
+#: ("language model", "as an AI", "I cannot").
+_STUB_NOTE = "This is a stub draft, written without a model."
+_STUB_FILLER = "This sentence is filler from the stub, so the draft meets its length."
+#: Words of the finding's summary the stub quotes in the body, and of the
+#: quote it repeats, lower case, in the subject.
+_STUB_QUOTED_WORDS = 6
+_STUB_SUBJECT_WORDS = 5
+#: The most words a quote grows to while it looks for enough content words.
+_STUB_QUOTE_MAX_WORDS = 10
+#: Content words a quote needs: the gateway's `finding_quoted` passes on three
+#: content words of the summary quoted verbatim.
+_STUB_QUOTE_CONTENT_WORDS = 3
+#: Words that are not content words, for counting and for trimming a quote's
+#: end. A plain English list; the gateway's own is the one that decides.
+_STOP_WORDS = frozenset(
+    """a about above after again against all also am an and any are as at be
+    because been before being below between both but by can could did do does
+    doing down during each few for from further had has have having he her here
+    hers him his how i if in into is it its itself just me more most my no nor
+    not now of off on once only or other our ours out over own same she should
+    so some such than that the their theirs them then there these they this
+    those through to too under until up very was we were what when where which
+    while who whom why will with would you your yours""".split()
+)
+#: A summary word the stub never quotes, because a rule of the gateway's would
+#: read it as something the stub may not write: a digit (a number, a date, a
+#: street address, a price), a currency or percent sign, markup, or a link
+#: shape (`@`, `/`, `:` or a `.` inside the word).
+_UNSAFE_WORD = re.compile(r"[\d$£€¥₹¢%@/\\<>\[\]{}|]|[.:]\S")
+#: Words of the gateway's urgency, discount, guarantee, opt-out and model-voice
+#: lists, never quoted: a word starting with one of the stems, or one of the
+#: words. Best effort: its lists decide.
+_UNSAFE_STEMS = (
+    "unsubscrib", "guarantee", "discount", "coupon", "promo", "urgent", "hurry",
+    "expir", "risk-free", "opt-out", "opt-in",
+)
+_UNSAFE_WORDS = frozenset({"ai", "opt", "free", "risk"})
+
+
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _without_end_punctuation(text: str) -> str:
+    return text.rstrip(" .,:;!?")
+
+
+def _bare(word: str) -> str:
+    return re.sub(r"[^\w'’-]", "", word).lower()
+
+
+def _is_content(word: str) -> bool:
+    bare = _bare(word)
+    return bool(bare) and bare not in _STOP_WORDS
+
+
+def _is_safe(word: str) -> bool:
+    if _UNSAFE_WORD.search(word):
+        return False
+    bare = _bare(word)
+    return bare not in _UNSAFE_WORDS and not bare.startswith(_UNSAFE_STEMS)
+
+
+def _trim_stop_words(words: list[str]) -> list[str]:
+    while words and not _is_content(words[-1]):
+        words = words[:-1]
+    return words
+
+
+def _stub_quote(summary: str) -> list[str]:
+    """The words of `summary` the stub quotes, verbatim and in order.
+
+    The first run of safe words (`_is_safe`) holding three content words,
+    taken to six words (further, to ten, while it has fewer than three),
+    with trailing stop words dropped. When no run holds three, the safe run
+    with the most content words. Empty when no word is safe.
+    """
+    words = summary.split()
+    best: list[str] = []
+    for start in range(len(words)):
+        run: list[str] = []
+        for word in words[start:]:
+            if not _is_safe(word) or len(run) == _STUB_QUOTE_MAX_WORDS:
+                break
+            run.append(word)
+            content = sum(_is_content(w) for w in run)
+            if len(run) >= _STUB_QUOTED_WORDS and content >= _STUB_QUOTE_CONTENT_WORDS:
+                break
+        run = _trim_stop_words(run)
+        content = sum(_is_content(w) for w in run)
+        if content >= _STUB_QUOTE_CONTENT_WORDS:
+            return run
+        if content > sum(_is_content(w) for w in best):
+            best = run
+    return best
+
+
+def _quoted_text(words: list[str]) -> str:
+    return _without_end_punctuation(" ".join(words))
+
+
+def _cut_subject(subject: str, limit: int) -> str:
+    if len(subject) <= limit:
+        return subject
+    cut = subject[: limit + 1].rsplit(" ", 1)[0].rstrip()
+    return cut if 0 < len(cut) <= limit else subject[:limit].rstrip() or subject[:limit]
+
+
+def _stub_subject(prompt: CampaignEmailPrompt) -> str:
+    """`A note about <the quote's first words, lower case>`, or `A note from
+    <the business>`, cut at a word to the limit (or hard-cut when not one
+    word fits). Lower case after the first word, so the subject capitalises
+    nothing the gateway's `unknown_name` would read as a name it was not given.
+    """
+    context = prompt.request.context
+    quote = _stub_quote(context.finding.summary) if context.finding is not None else []
+    if quote:
+        words = _trim_stop_words(quote[:_STUB_SUBJECT_WORDS]) or quote[:_STUB_SUBJECT_WORDS]
+        subject = "A note about " + _quoted_text(words).lower()
+    else:
+        subject = "A note from " + _one_line(context.seller.organization_name)
+    return _cut_subject(subject, prompt.request.limits.subject_max_chars)
+
+
+def _stub_call_to_action(prompt: CampaignEmailPrompt) -> str:
+    """One call to action, of the request's kind and no other: the booking
+    link exactly once for `book`, the location's phone exactly once for
+    `call` (no "call" word beside it), "reply" wording only for `reply`."""
+    context = prompt.request.context
+    cta = context.cta
+    text = _without_end_punctuation(_one_line(cta.text or ""))
+    if cta.kind == "book" and cta.booking_link:
+        return f"{text or 'Book a time here'}: {cta.booking_link.strip()}"
+    if cta.kind == "call":
+        phone = _one_line(context.seller.location.phone or "")
+        if phone:
+            return f"{text or 'You can reach us'} at {phone}."
+        return f"{text or 'Give us a call'}."
+    return f"{text}." if text else "Reply to this email if you would like to talk."
+
+
+def stub_campaign_email(prompt: CampaignEmailPrompt) -> DraftedCampaignEmail:
+    """A deterministic campaign email built from the request, for local runs.
+
+    It greets without a name, says it is a stub, quotes a safe run of the
+    finding's summary verbatim and its date exactly as given (or names the
+    business when there is no finding or no safe run), says which step it is,
+    and ends with one call to action of the request's kind. Filler is added to
+    reach the least words and words are cut to the most, the call to action
+    last, so the draft always meets `limits` and passes this runtime's shape
+    checks.
+
+    The gateway's checker runs on stub drafts end to end (review round 1,
+    Q-B1), so the stub's own words pass every one of its rules: no digit, no
+    link but the booking link, no price, no capitalised word but a sentence's
+    first, no opt-out, urgency or model-voice wording. What its checker finds
+    in a stub draft came from the inputs. Same request, same draft;
+    `tests/fixtures/campaign-email.stub.*.json` record three, and a change here
+    means re-recording them (`scripts/record_campaign_stub_fixtures.py`).
+    """
+    request = prompt.request
+    context = request.context
+    limits = request.limits
+
+    finding = context.finding
+    quote = _stub_quote(finding.summary) if finding is not None else []
+    if finding is not None and quote:
+        when = f" ({finding.date})" if finding.date else ""
+        about = f'It is about "{_quoted_text(quote)}"{when}.'
+    else:
+        about = f"It is a note from {_one_line(context.seller.organization_name)}."
+
+    # Display order. Each paragraph is a list of words, so the budget below can
+    # add and cut words without re-splitting anything.
+    paragraphs: dict[str, list[str]] = {
+        "greeting": ["Hello,"],
+        "note": _STUB_NOTE.split(),
+        "about": about.split(),
+        "step": _STUB_STEP_LINES[request.step].split(),
+        "filler": [],
+        "cta": _stub_call_to_action(prompt).split(),
+    }
+
+    def total() -> int:
+        return sum(len(words) for words in paragraphs.values())
+
+    filler = _STUB_FILLER.split()
+    while total() < limits.body_min_words:
+        paragraphs["filler"].extend(filler)
+    # Cut from the end of the least needed paragraph first; the call to action
+    # last and from its front, so the link or the phone it ends with stays.
+    for name in ("filler", "step", "note", "greeting", "about", "cta"):
+        words = paragraphs[name]
+        while words and total() > limits.body_max_words:
+            if name == "cta":
+                words.pop(0)
+            else:
+                words.pop()
+
+    body = "\n\n".join(" ".join(words) for words in paragraphs.values() if words)
+    return DraftedCampaignEmail(
+        subject=_stub_subject(prompt),
+        body=body,
+        tool_called=True,
+        model_id=STUB_MODEL_ID,
+    )
+
+
 #: The four section types, in READING order — which is also the order the tool
 #: advertises them in, because the sequence is a hint the model uses and
 #: alphabetising it would throw that away. `in` works on a tuple, so the
@@ -465,6 +727,38 @@ _SECTION_COPY_TOOL: dict[str, Any] = {
 }
 
 
+#: The campaign-email envelope: a subject and a body, nothing else. A HINT, as
+#: for the other tools (Mantle refuses `strict: true`): `campaign_email.handle`
+#: reads only these two keys, only as strings, and checks their shape.
+_CAMPAIGN_EMAIL_TOOL: dict[str, Any] = {
+    "name": CAMPAIGN_EMAIL_TOOL_NAME,
+    "description": (
+        "Emit the email. Call this exactly once; it is the only way the email "
+        "is delivered. Do not reply in prose instead; prose is discarded."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "subject": {"type": "string", "description": "One line of plain text."},
+            "body": {
+                "type": "string",
+                "description": (
+                    "Plain text, paragraphs separated by one blank line. No "
+                    "signature, footer, unsubscribe line or postal address."
+                ),
+            },
+        },
+        "required": ["subject", "body"],
+        "additionalProperties": False,
+    },
+}
+
+#: Effort for a campaign email: a short, rule-bound note, not an essay.
+#: `output_config.effort` is accepted by the Mantle endpoint (measured on the
+#: sibling runtime); `output_config.format` is the part it refuses.
+CAMPAIGN_EMAIL_EFFORT = "low"
+
+
 
 class BedrockChatModel(ChatModel):
     """Claude on Amazon Bedrock via the Mantle client.
@@ -475,7 +769,12 @@ class BedrockChatModel(ChatModel):
     """
 
     def __init__(
-        self, *, model_id: str, aws_region: str, max_tokens: int = 32000
+        self,
+        *,
+        model_id: str,
+        aws_region: str,
+        max_tokens: int = 32000,
+        campaign_email_max_tokens: int = 2000,
     ) -> None:
         # Lazy: this module imports without the SDK present.
         from anthropic import AnthropicBedrockMantle
@@ -483,6 +782,7 @@ class BedrockChatModel(ChatModel):
         self._client = AnthropicBedrockMantle(aws_region=aws_region)
         self._model_id = model_id
         self._max_tokens = max_tokens
+        self._campaign_email_max_tokens = campaign_email_max_tokens
 
     def generate(self, *, prompt: PromptComposition) -> GeneratedArticle:
         stable, volatile = prompt.split()
@@ -518,6 +818,83 @@ class BedrockChatModel(ChatModel):
             else []
         )
         return DraftedSectionCopy(fields=fields, disagreements=disagreements, usage=usage)
+
+    def draft_campaign_email(self, *, prompt: CampaignEmailPrompt) -> DraftedCampaignEmail:
+        """One campaign email through `_CAMPAIGN_EMAIL_TOOL`.
+
+        The system half is ONE block, the cache breakpoint: it holds the rules
+        only, byte-identical for every email. The data travels in the user
+        turn (`campaign_prompt`). The unforced first call and the one forced
+        retry follow `_stream_tool_call` and the model seam's reasons; the
+        difference is that a model that never calls the tool is a returned
+        `tool_called=False`, which the handler answers `MODEL_OUTPUT_INVALID`,
+        rather than a raise answered `GENERATION_FAILED`.
+
+        Nothing of the model's text is logged: block types, stop reasons and
+        token counts only.
+        """
+        system: list[TextBlockParam] = [
+            {"type": "text", "text": prompt.system, "cache_control": {"type": "ephemeral"}}
+        ]
+        messages: list[MessageParam] = [{"role": "user", "content": prompt.user}]
+        max_tokens = self._campaign_email_max_tokens
+
+        # NOT streamed, unlike the article and section copy, and that is safe
+        # here rather than the trap `_stream_tool_call` documents: the SDK
+        # refuses a non-streaming call only when `max_tokens` could run past
+        # ten minutes, and this budget is at most 2000 (`config.py` refuses
+        # more), roughly a tenth of where that guard starts. Thinking still
+        # shares the allowance, so effort is low rather than the budget cut.
+        def create(**forced: Any) -> Any:
+            return self._client.messages.create(
+                model=self._model_id,
+                max_tokens=max_tokens,
+                thinking={"type": "adaptive"},
+                output_config={"effort": CAMPAIGN_EMAIL_EFFORT},
+                system=system,
+                messages=messages,
+                tools=[_CAMPAIGN_EMAIL_TOOL],
+                **forced,
+            )
+
+        # Unforced, for the reason in the model seam: forcing the tool
+        # suppresses thinking and costs accuracy.
+        response = create()
+        usage = _usage_from_response(response)
+        _log_answer("campaign email", response, max_tokens)
+        tool_use = next((b for b in response.content if b.type == "tool_use"), None)
+
+        if tool_use is None and _has_text(response):
+            logger.warning(
+                "campaign email: no tool call (stop_reason=%s) — retrying once with "
+                "tool_choice forced",
+                response.stop_reason,
+            )
+            response = create(tool_choice={"type": "tool", "name": CAMPAIGN_EMAIL_TOOL_NAME})
+            # Summed: the first call's tokens were really spent.
+            usage = usage + _usage_from_response(response)
+            _log_answer("campaign email (forced)", response, max_tokens)
+            tool_use = next((b for b in response.content if b.type == "tool_use"), None)
+
+        if tool_use is None:
+            logger.warning(
+                "campaign email: the model produced no tool call: stop_reason=%r, "
+                "blocks=%s, max_tokens=%s",
+                response.stop_reason,
+                [b.type for b in response.content],
+                max_tokens,
+            )
+            return DraftedCampaignEmail(tool_called=False, model_id=self._model_id, usage=usage)
+
+        data = tool_use.input if isinstance(tool_use.input, dict) else {}
+        subject, body = data.get("subject"), data.get("body")
+        return DraftedCampaignEmail(
+            subject=subject if isinstance(subject, str) else None,
+            body=body if isinstance(body, str) else None,
+            tool_called=True,
+            model_id=self._model_id,
+            usage=usage,
+        )
 
     def _stream_tool_call(
         self,
@@ -813,6 +1190,25 @@ def parse_article(data: dict[str, Any]) -> GeneratedArticle:
     )
 
 
+def _log_answer(label: str, response: Any, max_tokens: int) -> None:
+    """What came back, without a word of it: stop reason, block types, tokens."""
+    logger.info(
+        "%s: stop_reason=%s blocks=%s output_tokens=%s max_tokens=%s",
+        label,
+        response.stop_reason,
+        [b.type for b in response.content],
+        getattr(getattr(response, "usage", None), "output_tokens", None),
+        max_tokens,
+    )
+    if response.stop_reason == "max_tokens":
+        logger.warning(
+            "%s: model hit max_tokens (%s); thinking and the answer share this "
+            "budget, so the answer may be truncated or absent",
+            label,
+            max_tokens,
+        )
+
+
 def _has_text(response: Any) -> bool:
     """True when the response carries any non-blank text block.
 
@@ -848,8 +1244,17 @@ def _usage_from_response(response: Any) -> TokenUsage:
     )
 
 
-def get_chat_model(*, model_id: str, aws_region: str, max_tokens: int) -> ChatModel:
+def get_chat_model(
+    *,
+    model_id: str,
+    aws_region: str,
+    max_tokens: int,
+    campaign_email_max_tokens: int = 2000,
+) -> ChatModel:
     """Build the production model. Called by the server entry."""
     return BedrockChatModel(
-        model_id=model_id, aws_region=aws_region, max_tokens=max_tokens
+        model_id=model_id,
+        aws_region=aws_region,
+        max_tokens=max_tokens,
+        campaign_email_max_tokens=campaign_email_max_tokens,
     )

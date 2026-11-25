@@ -13,6 +13,7 @@ and never construct a Bedrock client.
 from __future__ import annotations
 
 import logging
+from typing import get_args
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
@@ -21,11 +22,13 @@ from pydantic import ValidationError
 
 from app.config import get_settings
 from app.howto_generation import model as model_module
-from app.howto_generation import runtime, section_copy
+from app.howto_generation import campaign_email, runtime, section_copy
 from app.howto_generation.contracts import (
+    CampaignEmailRequest,
     ErrorResponse,
     GenerationRequest,
     SectionCopyRequest,
+    Task,
 )
 from app.howto_generation.model import ChatModel
 
@@ -33,6 +36,10 @@ SESSION_HEADER = "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id"
 
 #: Cap on validation detail echoed back for a malformed body.
 _MAX_ERROR_DETAIL = 600
+
+#: The jobs `POST /invocations` does, by the `task` field: read from
+#: `contracts.Task`, so the whitelist and the contract cannot disagree.
+_TASKS: tuple[str, ...] = get_args(Task)
 
 _model_singleton: ChatModel | None = None
 
@@ -49,8 +56,8 @@ def get_chat_model() -> ChatModel:
             # failure this guards against is somebody reviewing a stub article
             # and approving it.
             logger.warning(
-                "HOWTO_GENERATION_USE_STUB_MODEL is ON — articles and section "
-                "copy are CANNED, "
+                "HOWTO_GENERATION_USE_STUB_MODEL is ON — articles, section "
+                "copy and campaign emails are CANNED, "
                 "no model is being called. This must never be set outside a "
                 "local run."
             )
@@ -59,6 +66,7 @@ def get_chat_model() -> ChatModel:
             model_id=settings.HOWTO_GENERATION_MODEL_ID,
             aws_region=settings.HOWTO_GENERATION_AWS_REGION,
             max_tokens=settings.HOWTO_GENERATION_MAX_TOKENS,
+            campaign_email_max_tokens=settings.HOWTO_GENERATION_CAMPAIGN_EMAIL_MAX_TOKENS,
         )
     return _model_singleton
 
@@ -110,7 +118,8 @@ async def invocations(
     model: ChatModel = Depends(get_chat_model),
 ) -> JSONResponse:
     """Generate or regenerate one article, or (`task: "section_copy"`) draft
-    one site section's copy.
+    one site section's copy, or (`task: "campaign_email"`) draft one campaign
+    email.
 
     🔴 **Every outcome is HTTP 200 with a typed body.** AgentCore reports a
     non-2xx as an invocation failure and the body is frequently discarded on the
@@ -128,15 +137,18 @@ async def invocations(
         # `task` picks the request model. Absent means `article`, so every body
         # written before `section_copy` existed parses exactly as it did.
         task = payload.get("task", "article")
-        if task not in ("article", "section_copy"):
+        if task not in _TASKS:
             raise ValueError(
-                f"task must be 'article' or 'section_copy', got {task!r}"
+                "task must be 'article', 'section_copy' or 'campaign_email', "
+                f"got {task!r}"
             )
-        parsed: GenerationRequest | SectionCopyRequest = (
-            SectionCopyRequest.model_validate(payload)
-            if task == "section_copy"
-            else GenerationRequest.model_validate(payload)
-        )
+        parsed: GenerationRequest | SectionCopyRequest | CampaignEmailRequest
+        if task == "section_copy":
+            parsed = SectionCopyRequest.model_validate(payload)
+        elif task == "campaign_email":
+            parsed = CampaignEmailRequest.model_validate(payload)
+        else:
+            parsed = GenerationRequest.model_validate(payload)
     except ValidationError as exc:
         # Echoing detail is safe here: it describes the CALLER's own body, not
         # our infrastructure. Truncated so a pathological error tree cannot
@@ -166,6 +178,10 @@ async def invocations(
         if isinstance(parsed, SectionCopyRequest):
             result = await run_in_threadpool(
                 section_copy.handle, parsed, model=model, settings=settings
+            )
+        elif isinstance(parsed, CampaignEmailRequest):
+            result = await run_in_threadpool(
+                campaign_email.handle, parsed, model=model, settings=settings
             )
         else:
             result = await run_in_threadpool(

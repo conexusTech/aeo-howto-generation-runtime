@@ -15,6 +15,7 @@ connection string, that is the signal to stop and re-read
 
 from functools import lru_cache
 
+from pydantic import Field
 from pydantic_settings import BaseSettings
 
 
@@ -36,6 +37,18 @@ class Settings(BaseSettings):
     #: multi-section article share this budget, and a truncated article is
     #: indistinguishable from a short one once it reaches a reviewer.
     HOWTO_GENERATION_MAX_TOKENS: int = 32000
+
+    #: `task: "campaign_email"`'s own budget: one short email (150 words at
+    #: most) plus low-effort thinking, which share this allowance.
+    #:
+    #: Small enough that the call is NOT streamed. The SDK refuses a
+    #: non-streaming call only when `max_tokens` could run past ten minutes
+    #: (above roughly 21,000 tokens); 2000 is far inside that, so the ceiling
+    #: below is about cost and a runaway answer, not about dodging that guard.
+    #: ⚠️ If an email ever needs more than this, raise the ceiling and stream;
+    #: never trim the thinking to fit, because a truncated answer then reads as
+    #: a model that did not call the tool.
+    HOWTO_GENERATION_CAMPAIGN_EMAIL_MAX_TOKENS: int = Field(default=2000, ge=256, le=2000)
 
     #: The build serving a request, echoed in the audit record.
     #:

@@ -1,0 +1,91 @@
+{
+  "request": {
+    "task": "campaign_email",
+    "request_id": "6f1c2a4e-3b5d-4e7f-9a10-1b2c3d4e5f62",
+    "organization_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    "lane": "T",
+    "workflow": "existing_customer",
+    "step": "customer_email",
+    "limits": {
+      "subject_max_chars": 90,
+      "body_min_words": 25,
+      "body_max_words": 150
+    },
+    "context": {
+      "seller": {
+        "organization_name": "Northfield Roofing",
+        "description": "Commercial and residential roofing in central Virginia.",
+        "industry": "Roofing",
+        "website": "https://www.northfieldroofing.com",
+        "products": [
+          "Roof replacement",
+          "Roof repair"
+        ],
+        "voice_tone": {
+          "tone_formality": "friendly"
+        },
+        "location": {
+          "name": "Northfield Roofing Richmond",
+          "city": "Richmond",
+          "region": "VA",
+          "phone": "(804) 555-0142"
+        },
+        "sender_name": "Northfield Roofing Richmond"
+      },
+      "finding": {
+        "type": "building_permit",
+        "date": "2026-03-14",
+        "source_name": "Richmond permits",
+        "summary": "Building permit issued for a commercial roof replacement on the main office"
+      },
+      "record": {
+        "kind": "customer",
+        "name": "Bramblewood Dental",
+        "city": null,
+        "region": null,
+        "relationship": "customer",
+        "last_sale_at": "2025-08-02",
+        "contact": {
+          "first_name": "Sarah",
+          "role": "Office manager"
+        }
+      },
+      "local_proof": {
+        "count": 12,
+        "area": "Richmond",
+        "references": [
+          "Oakridge Clinic"
+        ]
+      },
+      "sequence": {
+        "step_number": 1,
+        "engagement": "none",
+        "prior": []
+      },
+      "cta": {
+        "kind": "call",
+        "text": null,
+        "booking_link": null
+      },
+      "instructions": null,
+      "note": null
+    }
+  },
+  "response": {
+    "task": "campaign_email",
+    "subject": "A note about building permit issued",
+    "body": "Hello,\n\nThis is a stub draft, written without a model.\n\nIt is about \"Building permit issued for a commercial\" (2026-03-14).\n\nThis is a note for a customer of the business.\n\nYou can reach us at (804) 555-0142.",
+    "audit": {
+      "model_id": "stub",
+      "prompt_version": "campaign-email-1",
+      "build_version": null,
+      "organization_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+    },
+    "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+    }
+  }
+}

@@ -42,6 +42,12 @@ Generation is one long call per article, billed per invocation, with a
 article is indistinguishable from a short one once it reaches a reviewer, which
 is why the ceiling is higher here than in the chat sibling.
 
+A [campaign email](/lib/campaign-email.md) is the exception: its own budget is
+2000 tokens at most (`HOWTO_GENERATION_CAMPAIGN_EMAIL_MAX_TOKENS`), at low
+effort, in one call that is not streamed because it is far below the SDK's
+ten-minute guard. Its cached prefix is the rules alone, since the facts differ
+on every email.
+
 The stable prompt prefix — baseline instructions plus the org context — carries
 the cache marker. One shop typically gets several articles from different
 templates, so the org half is what repeats and is worth caching.
