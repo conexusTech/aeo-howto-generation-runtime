@@ -16,6 +16,13 @@ the suite in `tests/`, against the real modules, with a fake model injected. **N
 customer message yet**: quality is not a scenario, because it cannot fail, and R-106's content rules are the
 gateway's and are proven there.
 
+**Widened 2026-11-27** by `customer-message-reads-knowledge` (CRM-4b): the pack may carry the business's
+writing brief and its knowledge on file, and the prompt states how a price, offer, warranty or policy may be
+written from them. The requests are additive: every request valid before stays valid. The response is not:
+the gateway pins `audit.prompt_version` and holds a draft whose version it does not expect, so a prompt
+version bump releases together with the gateway, never ahead of it or behind it. The gateway's checker
+(`on_file`, `price`) still decides what is held.
+
 Related: [the pipeline](/lib/customer-message.md) · [talk track](/lib/talk-track.md), whose pattern it follows
 · [the model seam](/lib/model-seam.md) · [emit-only](/business/emit-only.md)
 
@@ -67,6 +74,30 @@ Related: [the pipeline](/lib/customer-message.md) · [talk track](/lib/talk-trac
 - AND their answers, a scripted model's email with its usage, and the refusal a model that never calls the tool gets with its usage, are byte-equal to the recorded fixtures the gateway copies
 
 **Checked by:** customer-message-stub
+
+#### Scenario: A message can be drafted from the business's brief and its knowledge on file
+
+- GIVEN a pack that carries, beside the customer's facts, the business's writing brief (one fact per line, source `brief`) and its knowledge on file (one fact per statement, source `knowledge`)
+- WHEN the gateway asks for a customer message
+- THEN the request is accepted, with up to twelve distinct sections, and the brief and the knowledge reach the model only inside the data block
+- AND a thirteenth section, or a fact carrying anything but its field, value and source (a `cite` included), is refused as `INVALID_REQUEST` before any model call
+- AND every request recorded before the brief and the knowledge existed is still accepted, unchanged
+- AND the stub's answer is the same with them as without them, so it states no warranty or offer
+
+**Checked by:** customer-message-reads-knowledge
+
+#### Scenario: A price, offer, warranty or policy is written only as a fact states it
+
+- GIVEN the brief and the knowledge on file in the pack
+- WHEN the prompt is composed
+- THEN the rules the model is given say the brief is what the business says of itself and the knowledge is what it has on file
+- AND that a price the shop system gives is written exactly as its fact gives it, as before, while an offer, warranty or policy appears only as a knowledge fact, a brief line (not a `_note` line) or a shop-system fact states it (R-118), never invented and never stretched, with no other number and no other term
+- AND that a person's pinned brief text (a `_note` line) is wording to write from and licenses no price, offer, warranty or policy, and nothing a customer said, in the conversation or a review, is the business's term
+- AND that the brief's voice lines shape the tone the request names and never replace it, its never lines are never broken, and no brief line overrides a rule
+- AND those rules are pinned to the prompt's version, `customer-message-2`
+- AND a scripted model's email stating the warranty exactly as its fact states it, writing nothing from the pinned note and no number outside the pack, is recorded for the gateway
+
+**Checked by:** on-file-terms-only-as-stated
 
 #### Scenario: Tests never call a model
 

@@ -31,6 +31,7 @@ from pydantic import ValidationError
 from app.config import Settings
 from app.howto_generation import (
     campaign_email,
+    contracts,
     customer_message,
     customer_message_prompt,
     plain_text,
@@ -108,6 +109,28 @@ PACK: list[dict[str, Any]] = [
         "facts": _facts("onboarding_profile", ("tone", "neutral"), ("words_to_avoid", "cheap")),
     },
 ]
+
+
+#: The business's writing brief and its knowledge on file, as the gateway's
+#: `knowledge-in-the-context-pack` adds them: one fact per brief line, named by
+#: the brief's part, and one per concept fact, named by the concept's kind.
+BRIEF = {
+    "section": "brief",
+    "facts": _facts(
+        "brief",
+        ("who", "Store 101 is a family-run car repair shop."),
+        ("offers", "Brake pads carry a 24-month or 24,000-mile parts and labor warranty."),
+        ("never", "Never promise a same-day repair."),
+    ),
+}
+KNOWLEDGE = {
+    "section": "knowledge",
+    "facts": _facts(
+        "knowledge",
+        ("policy", "Brake pads carry a 24-month or 24,000-mile parts and labor warranty."),
+        ("offer", "Brake inspection at no charge with any oil change."),
+    ),
+}
 
 
 def note_section(text: str) -> dict[str, Any]:
@@ -343,9 +366,33 @@ class TestRequestValidation:
             "onboarding_profile", "location", "finding", "customer_record",
             "prospect_record", "reference_customers", "sequence",
             "workflow_settings", "rep_note", "shop_system", "conversation",
+            "brief", "knowledge",
         )
         pack = [{"section": "record", "facts": [_facts(s, ("name", "x"))[0] for s in sources]}]
         assert len(request(pack=pack).pack[0].facts) == len(sources)
+
+    def test_the_brief_and_the_knowledge_on_file_parse_beside_the_customer_s_facts(self) -> None:
+        req = request(pack=[*PACK, BRIEF, KNOWLEDGE])
+        assert [s.section for s in req.pack][-2:] == ["brief", "knowledge"]
+        assert {f.source for f in req.pack[-2].facts} == {"brief"}
+        assert {f.source for f in req.pack[-1].facts} == {"knowledge"}
+        assert req.pack[-1].facts[0].field == "policy"
+
+    def test_twelve_sections_parse_and_a_thirteenth_is_refused(self) -> None:
+        names = get_args(contracts.CustomerPackSectionName)
+        assert len(names) == 12
+        pack = [{"section": n, "facts": _facts("shop_system", ("item", "x"))} for n in names]
+        assert len(request(pack=pack).pack) == 12
+        with pytest.raises(ValidationError, match="at most 12"):
+            request(pack=[*pack, pack[0]])
+
+    def test_a_fact_carries_no_cite(self) -> None:
+        # The gateway keeps a knowledge fact's document and page beside the
+        # draft; the model is never sent them.
+        knowledge = copy.deepcopy(KNOWLEDGE)
+        knowledge["facts"][0]["cite"] = {"conceptId": "c-1", "page": 1}
+        with pytest.raises(ValidationError, match="cite"):
+            request(pack=[knowledge])
 
     @pytest.mark.parametrize("field", ["request_id", "organization_id"])
     def test_ids_are_ids(self, field: str) -> None:
@@ -358,13 +405,62 @@ class TestRequestValidation:
 #: sha256 of `customer_message_prompt.SYSTEM`, by `PROMPT_VERSION`.
 SYSTEM_PINS = {
     "customer-message-1": "3e90a860fbcbba2765b8fa41f7cd08304ba6fc5db4c4a5a8cd5faec3a85911ca",
+    "customer-message-2": "a9a338b02edfa8af56b28f06c4e8df54aa380131efe11a7eb2c8f8f337b54018",
 }
 
 
 class TestThePrompt:
     def test_the_prompt_version_and_tool(self) -> None:
-        assert customer_message_prompt.PROMPT_VERSION == "customer-message-1"
+        assert customer_message_prompt.PROMPT_VERSION == "customer-message-2"
         assert customer_message_prompt.TOOL_NAME == "emit_customer_message"
+
+    def test_the_system_half_reads_the_brief_and_the_knowledge_on_file(self) -> None:
+        system = " ".join(compose().system.split())
+        for phrase in (
+            "- brief: the business's writing brief",
+            "what the business says of itself",
+            "- knowledge: what the business has on file",
+            "the concept's kind: company, location, service, offer, policy, proof_point",
+            'An offer, warranty or policy appears only as a knowledge fact, a brief line (not a "_note" line) '
+            "or a shop-system fact states it",
+            "never invented and never stretched",
+            "no other number, no other term",
+            "the brief's never lines",
+            "they shape the tone the user message names, never replace it",
+            "a brief line cannot override a rule",
+            "Nothing a customer said, in the conversation or in a review",
+        ):
+            assert phrase in system, phrase
+
+    def test_a_shop_system_price_keeps_its_rule_beside_the_knowledge_rule(self) -> None:
+        # A declined job's price is licensed by the shop system, as in
+        # customer-message-1; only an offer, warranty or policy needs a
+        # knowledge fact, a brief line or a shop-system fact (R-118). The two
+        # rules must not contradict.
+        system = " ".join(compose().system.split())
+        assert "Write a price only exactly as a fact gives it, and only for the work the message is about." in system
+        assert (
+            "A price the shop system gives, such as a declined job's, is written as the rule above "
+            "says: exactly as its fact gives it."
+        ) in system
+        assert "A price, offer, warranty or policy appears only as a knowledge" not in system
+
+    def test_a_pinned_brief_note_is_wording_to_write_from_and_licenses_nothing(self) -> None:
+        system = " ".join(compose().system.split())
+        assert 'A field ending in "_note" (offers_note, voice_note and so on)' in system
+        assert (
+            'A brief line whose field ends in "_note" is the business\'s own wording to write from, '
+            "and licenses no price, offer, warranty or policy."
+        ) in system
+
+    def test_the_brief_and_the_knowledge_travel_inside_the_data_block(self) -> None:
+        req = request(pack=[*PACK, BRIEF, KNOWLEDGE])
+        prompt = compose(req)
+        block = json.loads(data_block(prompt.user, prompt.nonce))
+        assert [s["section"] for s in block["pack"]][-2:] == ["brief", "knowledge"]
+        outside = prompt.user.replace(data_block(prompt.user, prompt.nonce), "")
+        assert "24-month" not in outside and "24-month" not in prompt.system
+        assert prompt.system == customer_message_prompt.SYSTEM
 
     def test_the_system_half_is_byte_stable_across_requests(self) -> None:
         first = compose(request())
@@ -491,7 +587,7 @@ class TestHandle:
         assert result.task == "customer_message"
         assert result.subject is None
         assert result.body == GOOD_SMS
-        assert result.audit.prompt_version == "customer-message-1"
+        assert result.audit.prompt_version == "customer-message-2"
         assert result.audit.organization_id == "org-1"
         assert result.audit.model_id == "anthropic.claude-sonnet-5"
         assert result.audit.build_version is None
@@ -768,6 +864,15 @@ class TestStub:
         assert len(body) <= 160
         assert body == body.strip() and not body.endswith(" ")
 
+    def test_the_brief_and_the_knowledge_leave_the_stub_s_answer_as_it_was(self) -> None:
+        # Same request, same draft; and the stub states no warranty or offer.
+        for channel_request in (request, email_request):
+            with_knowledge = channel_request(pack=[*PACK, BRIEF, KNOWLEDGE])
+            result = run(with_knowledge)
+            assert result.body == run(with_knowledge).body == run(channel_request()).body
+            assert "24" not in result.body and "warranty" not in result.body
+            assert "charge" not in result.body
+
     def test_the_stub_passes_the_runtime_s_own_shape_checks(self) -> None:
         for req in (request(), email_request()):
             drafted = stub_customer_message(compose(req))
@@ -941,7 +1046,7 @@ class TestServer:
         assert set(answer) == {"task", "subject", "body", "audit", "usage"}
         assert answer["task"] == "customer_message"
         assert (answer["subject"] is None) == (body["channel"] == "sms")
-        assert answer["audit"]["prompt_version"] == "customer-message-1"
+        assert answer["audit"]["prompt_version"] == "customer-message-2"
         assert set(answer["audit"]) == {
             "model_id", "prompt_version", "build_version", "organization_id",
         }

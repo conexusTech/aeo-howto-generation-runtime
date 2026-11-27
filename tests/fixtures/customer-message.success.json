@@ -189,7 +189,7 @@
     "body": "Dear Dana Ruiz,\n\nWhen your 2019 Honda Civic was with us on October 3, 2026, we recommended front brake pads, and that work is still open. We are open on Saturday mornings if that suits you better.\n\nYou can book a time here: https://book.example.com/store-101\n\nStore 101",
     "audit": {
       "model_id": "anthropic.claude-sonnet-5",
-      "prompt_version": "customer-message-1",
+      "prompt_version": "customer-message-2",
       "build_version": null,
       "organization_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
     },

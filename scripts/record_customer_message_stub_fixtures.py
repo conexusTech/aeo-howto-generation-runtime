@@ -2,9 +2,10 @@
 
 This runtime fixes the `customer_message` contract, as it does `talk_track`'s.
 Each `tests/fixtures/customer-message.<name>.json` is `{"request", "response"}`.
-The requests in `sms` and `email` are written by hand (they ARE the contract's
-requests, one per channel); this script runs the real handler on them and
-writes the answers, into `tests/fixtures/` only:
+The requests in `sms`, `email` and `knowledge` are written by hand (they ARE
+the contract's requests: one per channel, and an email carrying the business's
+writing brief and its knowledge on file); this script runs the real handler on
+them and writes the answers, into `tests/fixtures/` only:
 
 ```
 customer-message.sms.json                   the stub's answer to the text request
@@ -13,6 +14,9 @@ customer-message.success.json               a scripted model's email, with usage
 customer-message.model-output-invalid.json  a model that never called the tool,
                                             on the text request: the refusal,
                                             with the usage it spent
+customer-message.knowledge.json             a scripted model's email for the
+                                            knowledge request, stating the
+                                            warranty as its fact states it
 ```
 
 `tests/test_customer_message_fixtures.py` runs `--check`, so a change to the
@@ -40,8 +44,14 @@ FIXTURES = ROOT / "tests" / "fixtures"
 
 #: The recordings, `customer-message.<name>.json`, and the hand-written
 #: request each answers.
-NAMES = ("sms", "email", "success", "model-output-invalid")
-REQUEST_OF = {"sms": "sms", "email": "email", "success": "email", "model-output-invalid": "sms"}
+NAMES = ("sms", "email", "success", "model-output-invalid", "knowledge")
+REQUEST_OF = {
+    "sms": "sms",
+    "email": "email",
+    "success": "email",
+    "model-output-invalid": "sms",
+    "knowledge": "knowledge",
+}
 
 #: The configured model id the recordings are made under. The scripted model
 #: names it as its own, as Bedrock does.
@@ -63,6 +73,25 @@ SCRIPTED_USAGE = {"input_tokens": 2210, "output_tokens": 164, "cache_read_tokens
 #: What the refused answer reports it spent: the unforced call and the forced
 #: retry, summed.
 REFUSED_USAGE = {"input_tokens": 4420, "output_tokens": 318, "cache_read_tokens": 1630, "cache_write_tokens": 1630}
+
+#: The knowledge request's `policy` fact, exactly as it states the warranty.
+SCRIPTED_WARRANTY = (
+    "Brake pads and rotors carry a 24-month or 24,000-mile parts and labor warranty, "
+    "whichever comes first."
+)
+#: An email as a real model might write one for the knowledge request: the
+#: declined job and the warranty exactly as its fact states it; not the
+#: offer, which is about an oil change, and nothing from the pinned
+#: `offers_note`, which licenses nothing. Hand-written, never a model's output.
+KNOWLEDGE_SUBJECT = "Front brake pads for your 2019 Honda Civic"
+KNOWLEDGE_BODY = (
+    "Hi Dana,\n\n"
+    "When your 2019 Honda Civic was with us on October 3, 2026, we recommended "
+    f"front brake pads, and that work is still open. {SCRIPTED_WARRANTY}\n\n"
+    "You can book a time here: https://book.example.com/store-101\n\n"
+    "Store 101"
+)
+KNOWLEDGE_USAGE = {"input_tokens": 2655, "output_tokens": 172, "cache_read_tokens": 1985, "cache_write_tokens": 0}
 
 
 def fixture_path(name: str) -> Path:
@@ -90,6 +119,13 @@ def respond(request: dict[str, Any], name: str) -> dict[str, Any]:
         ),
         "model-output-invalid": DraftedCustomerMessage(
             tool_called=False, model_id=MODEL_ID, usage=TokenUsage(**REFUSED_USAGE)
+        ),
+        "knowledge": DraftedCustomerMessage(
+            subject=KNOWLEDGE_SUBJECT,
+            body=KNOWLEDGE_BODY,
+            tool_called=True,
+            model_id=MODEL_ID,
+            usage=TokenUsage(**KNOWLEDGE_USAGE),
         ),
     }.get(name)
     result = customer_message.handle(

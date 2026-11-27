@@ -11,6 +11,10 @@ its own `__fixtures__/` for its client-mapping spec.
   request, with usage; `customer-message.model-output-invalid.json` is the
   refusal a model that never called the tool gets on the text request, with
   the usage it spent.
+- `customer-message.knowledge.json` holds an email request carrying the
+  business's writing brief and its knowledge on file, and a scripted model's
+  answer stating the warranty exactly as its knowledge fact states it, and
+  a pinned `offers_note` line it writes nothing from.
 
 `scripts/record_customer_message_stub_fixtures.py` records every answer from
 the real handler; a change to the stub, the handler or the response shape
@@ -21,6 +25,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -56,8 +61,15 @@ def test_the_recordings_are_byte_equal_to_what_the_handler_answers_now() -> None
     )
 
 
-def test_the_recordings_are_these_four() -> None:
-    assert RECORDER.NAMES == ("sms", "email", "success", "model-output-invalid")
+def test_the_recordings_are_these_five() -> None:
+    assert RECORDER.NAMES == ("sms", "email", "success", "model-output-invalid", "knowledge")
+
+
+@pytest.mark.parametrize("name", ["sms", "email", "success", "model-output-invalid", "knowledge"])
+def test_every_recorded_request_is_accepted(name: str) -> None:
+    # The four recorded before the brief and the knowledge existed prove the
+    # requests additive: a request valid then is valid now.
+    assert CustomerMessageRequest.model_validate(_load(name)["request"])
 
 
 @pytest.mark.parametrize("name", ["sms", "email"])
@@ -72,7 +84,7 @@ def test_each_channel_s_request_is_the_contract_and_its_answer_a_stub_success(na
     assert response["task"] == "customer_message"
     assert response["audit"] == {
         "model_id": "stub",
-        "prompt_version": "customer-message-1",
+        "prompt_version": "customer-message-2",
         "build_version": None,
         "organization_id": request.organization_id,
     }
@@ -87,7 +99,7 @@ def test_the_success_is_a_model_s_email_with_usage() -> None:
     response = recording["response"]
     assert set(response) == {"task", "subject", "body", "audit", "usage"}
     assert response["audit"]["model_id"] == "anthropic.claude-sonnet-5"
-    assert response["audit"]["prompt_version"] == "customer-message-1"
+    assert response["audit"]["prompt_version"] == "customer-message-2"
     assert response["subject"] and "\n" not in response["subject"]
     assert response["usage"]["input_tokens"] > 0 and response["usage"]["output_tokens"] > 0
 
@@ -99,3 +111,28 @@ def test_the_refusal_carries_its_usage() -> None:
     assert set(response) == {"error_code", "message", "usage"}
     assert response["error_code"] == "MODEL_OUTPUT_INVALID"
     assert response["usage"]["input_tokens"] > 0 and response["usage"]["output_tokens"] > 0
+
+
+def test_the_knowledge_recording_states_the_warranty_only_as_its_fact_does() -> None:
+    recording = _load("knowledge")
+    assert set(recording) == {"request", "response"}
+    request = CustomerMessageRequest.model_validate(recording["request"])
+    sections = {s.section: s.facts for s in request.pack}
+    assert {"brief", "knowledge"} <= set(sections) and "voice" not in sections
+    assert {f.source for f in sections["brief"]} == {"brief"}
+    assert {f.source for f in sections["knowledge"]} == {"knowledge"}
+    response = recording["response"]
+    assert set(response) == {"task", "subject", "body", "audit", "usage"}
+    assert response["audit"]["model_id"] == "anthropic.claude-sonnet-5"
+    assert response["audit"]["prompt_version"] == "customer-message-2"
+    assert response["usage"]["input_tokens"] > 0 and response["usage"]["output_tokens"] > 0
+    # The scripted body states the policy exactly as its fact does, writes
+    # nothing from the pinned note, and holds no number outside the pack.
+    warranty = next(f.value for f in sections["knowledge"] if f.field == "policy")
+    assert warranty == RECORDER.SCRIPTED_WARRANTY and warranty in response["body"]
+    note = [f.value for f in sections["brief"] if f.field.endswith("_note")]
+    assert len(note) == 1 and note[0] not in response["body"]
+    pack_text = " ".join(f.value for s in request.pack for f in s.facts)
+    numbers = r"\d+(?:,\d{3})*"
+    # "3" is the declined day, 2026-10-03, written as people read it.
+    assert set(re.findall(numbers, response["body"])) <= set(re.findall(numbers, pack_text)) | {"3"}

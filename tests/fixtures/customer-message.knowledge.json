@@ -1,0 +1,188 @@
+{
+  "request": {
+    "task": "customer_message",
+    "request_id": "3c7e9a1b-5d2f-4b8e-a6c4-0f1e2d3c4b5a",
+    "organization_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    "channel": "email",
+    "tone": "neutral",
+    "pack": [
+      {
+        "section": "record",
+        "facts": [
+          {
+            "field": "name",
+            "value": "Dana Ruiz",
+            "source": "customer_record"
+          },
+          {
+            "field": "relationship",
+            "value": "customer",
+            "source": "customer_record"
+          },
+          {
+            "field": "consent",
+            "value": "transactional",
+            "source": "customer_record"
+          },
+          {
+            "field": "rep",
+            "value": "Sam",
+            "source": "customer_record"
+          }
+        ]
+      },
+      {
+        "section": "location",
+        "facts": [
+          {
+            "field": "name",
+            "value": "Store 101",
+            "source": "location"
+          },
+          {
+            "field": "phone",
+            "value": "(555) 010-0101",
+            "source": "location"
+          },
+          {
+            "field": "hours",
+            "value": "Monday 08:00-17:00",
+            "source": "location"
+          },
+          {
+            "field": "hours",
+            "value": "Saturday 09:00-13:00",
+            "source": "location"
+          },
+          {
+            "field": "booking_link",
+            "value": "https://book.example.com/store-101",
+            "source": "workflow_settings"
+          }
+        ]
+      },
+      {
+        "section": "vehicles",
+        "facts": [
+          {
+            "field": "vehicle",
+            "value": "2019 Honda Civic",
+            "source": "shop_system"
+          },
+          {
+            "field": "last_mileage",
+            "value": "41,200 miles",
+            "source": "shop_system"
+          },
+          {
+            "field": "last_mileage_on",
+            "value": "2026-10-03",
+            "source": "shop_system"
+          },
+          {
+            "field": "estimated_mileage",
+            "value": "about 43,000 miles",
+            "source": "shop_system"
+          }
+        ]
+      },
+      {
+        "section": "declined_work",
+        "facts": [
+          {
+            "field": "declined_job",
+            "value": "Front brake pads",
+            "source": "shop_system"
+          },
+          {
+            "field": "declined_on",
+            "value": "2026-10-03",
+            "source": "shop_system"
+          },
+          {
+            "field": "vehicle",
+            "value": "2019 Honda Civic",
+            "source": "shop_system"
+          },
+          {
+            "field": "price",
+            "value": "$240",
+            "source": "shop_system"
+          }
+        ]
+      },
+      {
+        "section": "brief",
+        "facts": [
+          {
+            "field": "who",
+            "value": "Store 101 is a family-run car repair shop.",
+            "source": "brief"
+          },
+          {
+            "field": "does",
+            "value": "Brakes, tires, oil changes and diagnostics for every make.",
+            "source": "brief"
+          },
+          {
+            "field": "voice",
+            "value": "Plain and warm: first names and short sentences.",
+            "source": "brief"
+          },
+          {
+            "field": "offers",
+            "value": "Brake pads and rotors carry a 24-month or 24,000-mile parts and labor warranty, whichever comes first.",
+            "source": "brief"
+          },
+          {
+            "field": "offers_note",
+            "value": "Mention the brake warranty when brakes come up.",
+            "source": "brief"
+          },
+          {
+            "field": "never",
+            "value": "Never promise a same-day repair.",
+            "source": "brief"
+          }
+        ]
+      },
+      {
+        "section": "knowledge",
+        "facts": [
+          {
+            "field": "policy",
+            "value": "Brake pads and rotors carry a 24-month or 24,000-mile parts and labor warranty, whichever comes first.",
+            "source": "knowledge"
+          },
+          {
+            "field": "offer",
+            "value": "Brake inspection at no charge with any oil change.",
+            "source": "knowledge"
+          },
+          {
+            "field": "service",
+            "value": "Brake service: pads, rotors, calipers and brake fluid.",
+            "source": "knowledge"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "task": "customer_message",
+    "subject": "Front brake pads for your 2019 Honda Civic",
+    "body": "Hi Dana,\n\nWhen your 2019 Honda Civic was with us on October 3, 2026, we recommended front brake pads, and that work is still open. Brake pads and rotors carry a 24-month or 24,000-mile parts and labor warranty, whichever comes first.\n\nYou can book a time here: https://book.example.com/store-101\n\nStore 101",
+    "audit": {
+      "model_id": "anthropic.claude-sonnet-5",
+      "prompt_version": "customer-message-2",
+      "build_version": null,
+      "organization_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+    },
+    "usage": {
+      "input_tokens": 2655,
+      "output_tokens": 172,
+      "cache_read_tokens": 1985,
+      "cache_write_tokens": 0
+    }
+  }
+}

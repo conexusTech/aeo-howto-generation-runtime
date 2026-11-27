@@ -32,4 +32,11 @@
   `scripts/record_customer_message_stub_fixtures.py` (into this directory
   only); `tests/test_customer_message_fixtures.py` runs its `--check`, so
   re-record after any change to the stub, the handler or the response shape.
-  The gateway copies all four into its own `__fixtures__/`.
+  `customer-message.knowledge.json` is a hand-written email request carrying
+  the business's writing brief (`brief`, source `brief`) and its knowledge on
+  file (`knowledge`, source `knowledge`), with no `voice` section since the
+  brief replaces it and one pinned `offers_note` line, and a scripted model's
+  answer stating the warranty exactly as its `policy` fact states it and
+  nothing from the note. **That answer is hand-written, like
+  `success`'s, never a model's output: no recording here is a real model
+  call.** The gateway copies all five into its own `__fixtures__/`.

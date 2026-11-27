@@ -1114,6 +1114,8 @@ CustomerMessageChannel = Literal["sms", "email"]
 #: The onboarding profile's `tone_formality` values, the gateway's presets.
 CustomerMessageTone = Literal["formal", "neutral", "casual"]
 #: The sections the gateway's pack holds (`packFacts`), each at most once.
+#: `brief` (the business's writing brief, one fact per line) and `knowledge`
+#: (its concepts on file) came after the first ten, additively.
 CustomerPackSectionName = Literal[
     "record",
     "location",
@@ -1125,6 +1127,8 @@ CustomerPackSectionName = Literal[
     "conversation",
     "note",
     "voice",
+    "brief",
+    "knowledge",
 ]
 #: Where a fact came from: the gateway's `DRAFT_FACT_SOURCES`.
 CustomerFactSource = Literal[
@@ -1139,11 +1143,15 @@ CustomerFactSource = Literal[
     "rep_note",
     "shop_system",
     "conversation",
+    "brief",
+    "knowledge",
 ]
 
 
 class CustomerPackFact(BaseModel):
-    """One fact on file: what it is, its value, where it came from (R-105)."""
+    """One fact on file: what it is, its value, where it came from (R-105).
+    Nothing else: a knowledge fact's document and page (`cite`) stay with
+    the gateway's draft and are refused here."""
 
     model_config = _INBOUND_STRICT
 
@@ -1179,7 +1187,7 @@ class CustomerMessageRequest(BaseModel):
     segment_limit: int | None = Field(default=None, ge=1, le=10, strict=True)
     #: Required; an empty pack is valid. A person's note travels here, as its
     #: `note` section (source `rep_note`), never as a key of its own.
-    pack: list[CustomerPackSection] = Field(max_length=10)
+    pack: list[CustomerPackSection] = Field(max_length=12)
 
     @model_validator(mode="after")
     def _channel_and_sections_agree(self) -> CustomerMessageRequest:

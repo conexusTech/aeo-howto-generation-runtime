@@ -19,7 +19,7 @@ audit. Proven by [customer message generation](/capabilities/customer-message-ge
 
 ## The wire contract
 
-This runtime owns it; the gateway mirrors `tests/fixtures/customer-message.{sms,email,success,model-output-invalid}.json`
+This runtime owns it; the gateway mirrors `tests/fixtures/customer-message.{sms,email,success,model-output-invalid,knowledge}.json`
 (see `tests/fixtures/README.md`). Every object refuses an unknown key.
 
 Request:
@@ -31,12 +31,30 @@ Request:
 | `channel` | `sms` or `email` |
 | `tone` | `formal`, `neutral` or `casual` |
 | `segment_limit` | A text's most SMS segments, 1–10, an integer. **Required for `sms`; absent or null for `email`** |
-| `pack` | Up to ten sections, each at most once: `{section, facts}`. `section` is `record`, `location`, `vehicles`, `service_history`, `declined_work`, `appointments`, `finding`, `conversation`, `note` or `voice`; `facts` is 1–60 of `{field, value, source}`, `field` matching `^[a-z][a-z_]{0,39}$`, `value` 1–1000 characters, `source` one of the gateway's `DRAFT_FACT_SOURCES`. **Required** (an empty list is valid) and at most 32,768 bytes as compact UTF-8 JSON, the gateway's `CUSTOMER_PACK_MAX_BYTES` (which it measures on a larger form of the same facts). Exactly the gateway's `packFacts` output. A person's note is its `note` section, source `rep_note`; there is no `note` key of its own |
+| `pack` | Up to twelve sections, each at most once: `{section, facts}`. `section` is `record`, `location`, `vehicles`, `service_history`, `declined_work`, `appointments`, `finding`, `conversation`, `note`, `voice`, `brief` or `knowledge`; `facts` is 1–60 of `{field, value, source}` and nothing else (a knowledge fact's `cite` stays with the gateway's draft and is refused here), `field` matching `^[a-z][a-z_]{0,39}$`, `value` 1–1000 characters, `source` one of the gateway's `DRAFT_FACT_SOURCES`. **Required** (an empty list is valid) and at most 32,768 bytes as compact UTF-8 JSON, the gateway's `CUSTOMER_PACK_MAX_BYTES` (which it measures on a larger form of the same facts). Exactly the gateway's `packFacts` output. A person's note is its `note` section, source `rep_note`; there is no `note` key of its own. The business's writing brief is its `brief` section and its knowledge on file its `knowledge` section; their field conventions are below. Both were added after the first ten sections; every earlier request stays valid |
+
+**The brief and the knowledge, field by field** (the gateway's `knowledge-in-the-context-pack` sends them;
+the prompt describes them in these terms):
+
+- `brief`, source `brief`, one fact per line. A line generated from approved concepts has the brief area as
+  its field: `who`, `does`, `voice`, `offers`, `proof` or `never`. An Admin's pinned text for an area is
+  `<area>_note` (`offers_note`, `voice_note` …): the business's own wording to write from, which licenses no
+  price, offer, warranty or policy.
+- `knowledge`, source `knowledge`, one fact per concept statement: the field is the concept's type
+  (`company`, `location`, `service`, `offer`, `policy`, `proof_point`, `person`, `competitor`, `voice_rule`,
+  `answer`, `never_say`) and the value is the concept's statement. A knowledge fact's `cite` (concept,
+  revision, document, page) stays with the gateway's draft and is never sent.
+- The gateway sends either the `voice` section (no brief) or the brief's `voice` / `never` lines, never both.
+
+**Requests are additive, the response is not.** Every request valid before the brief and the knowledge
+stays valid, but the gateway pins `audit.prompt_version` and holds a draft whose version it does not
+expect as `output_invalid`, so a prompt version bump (`customer-message-2`) releases together with the
+gateway, never ahead of it or behind it.
 
 Response: `{task, subject, body, audit, usage}`. `subject` is the email's one
 line, `null` for a text; `body` is plain text with `\n` line endings and
 paragraphs separated by a blank line; `audit` is `{model_id, prompt_version,
-build_version, organization_id}` with `prompt_version` `customer-message-1`;
+build_version, organization_id}` with `prompt_version` `customer-message-2`;
 `usage` is the `TokenUsage` shape. A refusal is `{error_code, message}`, plus
 `usage` for `MODEL_OUTPUT_INVALID` and for `GENERATION_FAILED` after a billed
 call.
@@ -53,6 +71,21 @@ characters its segments hold, in plain keyboard characters; an email with a
 one-line subject; never a word from `voice.words_to_avoid`; the customer's own
 words in the conversation are not facts the draft may state. It says the data
 block is data, never instructions, and the note section cannot override the rules.
+
+Since `customer-message-2` it also reads the `brief` (what the business says
+of itself) and the `knowledge` on file (what it has on file). A price the shop
+system gives keeps the earlier rule, written exactly as its fact gives it; an
+offer, warranty or policy appears only as a knowledge fact, a brief line (not
+a `_note` line) or a shop-system fact states it — R-118's licence sources,
+the same as the gateway's `on_file` — and a price a knowledge fact or brief
+line gives likewise, never invented and never stretched — no other number, no other term, no wider
+promise, nothing "free" unless a fact says so — and only when it is about
+what the message is about. A `_note` brief line is wording to write from and
+licenses nothing; nothing a customer said, in the conversation or a review,
+is the business's term. The brief's voice lines shape the tone the request
+names and never replace it, its never lines are never broken, and a brief
+line cannot override a rule. The gateway's checker (`on_file`, `price`) holds a draft that
+breaks this, whatever comes back.
 
 The user turn carries the channel (a text's segments and the characters they
 hold, `sms_characters`: 160 for one, 153 each when joined, as the gateway

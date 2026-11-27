@@ -180,7 +180,7 @@
     "body": "Hi Dana Ruiz, this is Store 101. Your 2019 Honda Civic had front brake pads recommended on October 3, 2026. Reply here and we can find a time. This is a stub text, written without a model.",
     "audit": {
       "model_id": "stub",
-      "prompt_version": "customer-message-1",
+      "prompt_version": "customer-message-2",
       "build_version": null,
       "organization_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
     },
