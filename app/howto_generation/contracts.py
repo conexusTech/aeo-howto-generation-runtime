@@ -105,7 +105,9 @@ class CorpusArticle(BaseModel):
 
 #: The jobs `POST /invocations` does. `article` is the default so every
 #: request written before `section_copy` existed means exactly what it meant.
-Task = Literal["article", "section_copy", "campaign_email", "talk_track", "customer_message"]
+Task = Literal[
+    "article", "section_copy", "campaign_email", "talk_track", "customer_message", "review_reply"
+]
 
 
 class GenerationRequest(BaseModel):
@@ -267,7 +269,7 @@ class ErrorResponse(BaseModel):
     error_code: str
     message: str
     #: What the failed attempt spent, when a model was called and it counts:
-    #: `campaign_email`, `talk_track` and `customer_message` set it with `MODEL_OUTPUT_INVALID`
+    #: `campaign_email`, `talk_track`, `customer_message` and `review_reply` set it with `MODEL_OUTPUT_INVALID`
     #: (both calls, when the forced retry ran), and with `GENERATION_FAILED`
     #: when the forced retry raised after a billed first call, so the gateway
     #: settles what was spent measured rather than guessing (review round 1,
@@ -1227,4 +1229,86 @@ class CustomerMessageResponse(BaseModel):
     #: surrounding whitespace removed.
     body: str
     audit: CustomerMessageAudit
+    usage: TokenUsage = Field(default_factory=TokenUsage)
+
+
+# ===========================================================================
+# task: "review_reply" — CRM-5 `review-reply-task` (the runtime half of AI
+# review replies, R-102)
+#
+# One public reply from a business to one Google review of it. Not a customer
+# message: it has no channel and no call to action, it is posted where anyone
+# can read it, and it is bounded by what the REVIEWER said. The review's text
+# and the reviewer's name are written by a member of the public; every string
+# here is untrusted and reaches the model only inside one nonce-tagged data
+# block (`review_reply_prompt`). The answer is shape-checked only; every
+# content rule (no price, no vehicle detail, no number, date or name the
+# review does not hold, no link) is the gateway's checker.
+#
+# This runtime fixes the contract; the gateway mirrors
+# `tests/fixtures/review-reply.*.json`. Every object refuses an unknown key,
+# every key is required, and string bounds are refusals, not cuts.
+# ===========================================================================
+
+#: The most of a review the runtime reads: Google's own review limit.
+MAX_REVIEW_TEXT_CHARS = 4096
+#: The most of a reply, held at both bounds: 4,000 characters, headroom under
+#: Google's limit, and Google's limit itself, 4,096 bytes of UTF-8, which a
+#: reply of multi-byte characters reaches well before 4,000 characters.
+MAX_REVIEW_REPLY_CHARS = 4000
+MAX_REVIEW_REPLY_BYTES = 4096
+#: One visible line: no C0 or C1 control (a newline included), no DEL, no
+#: line or paragraph separator, no bidi embedding, override or isolate.
+_ONE_LINE = r"^[^\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]+$"
+
+
+class ReviewReplyVoiceLine(BaseModel):
+    """How the business writes, one line: the writing brief's `voice` and
+    `never` lines (and their `_note` text) when it has a brief, else the
+    onboarding profile's `tone` and `words_to_avoid`."""
+
+    model_config = _INBOUND_STRICT
+
+    field: str = Field(pattern=r"^[a-z][a-z_]{0,39}$")
+    value: str = Field(min_length=1, max_length=1000)
+    source: Literal["brief", "onboarding_profile"]
+
+
+class ReviewReplyRequest(BaseModel):
+    """`task: "review_reply"`. Strict at every level; every key required."""
+
+    model_config = _INBOUND_STRICT
+
+    task: Literal["review_reply"]
+    #: The gateway's draft id.
+    request_id: str = Field(pattern=_ID_PATTERN)
+    organization_id: str = Field(pattern=_ID_PATTERN)
+    stars: int = Field(ge=1, le=5, strict=True)
+    #: The review as Google has it. Empty is a star-only rating.
+    review_text: str = Field(max_length=MAX_REVIEW_TEXT_CHARS)
+    #: The reviewer's first name as Google shows it, or null.
+    reviewer_first_name: str | None = Field(min_length=1, max_length=80, pattern=_ONE_LINE)
+    business_name: str = Field(min_length=1, max_length=200, pattern=_ONE_LINE)
+    location_name: str = Field(min_length=1, max_length=200, pattern=_ONE_LINE)
+    #: The matched repair order's authorised jobs; empty when unmatched.
+    services: list[Annotated[str, Field(min_length=1, max_length=120, pattern=_ONE_LINE)]] = Field(
+        max_length=5
+    )
+    tone: CustomerMessageTone
+    voice: list[ReviewReplyVoiceLine] = Field(max_length=12)
+
+
+#: The same four fields as a customer message's: what produced the draft,
+#: kept by the gateway with it (R-109).
+ReviewReplyAudit = CustomerMessageAudit
+
+
+class ReviewReplyResponse(BaseModel):
+    model_config = _OUTBOUND
+
+    task: Literal["review_reply"] = "review_reply"
+    #: Plain text, `\n` line endings, paragraphs separated by a blank line,
+    #: surrounding whitespace removed.
+    body: str = Field(min_length=1, max_length=MAX_REVIEW_REPLY_CHARS)
+    audit: ReviewReplyAudit
     usage: TokenUsage = Field(default_factory=TokenUsage)

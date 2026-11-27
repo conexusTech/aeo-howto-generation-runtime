@@ -1,0 +1,38 @@
+{
+  "request": {
+    "task": "review_reply",
+    "request_id": "4d8f1e2a-6b3c-4a5d-9e7f-0a1b2c3d4e5f",
+    "organization_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    "stars": 5,
+    "review_text": "Brought my car in for a grinding noise. Dana explained the brake job before starting and had it done by lunch. Fair and honest.",
+    "reviewer_first_name": "Marcus",
+    "business_name": "Ridgeway Auto Care",
+    "location_name": "Store 101",
+    "services": [
+      "Front brake pads and rotors"
+    ],
+    "tone": "neutral",
+    "voice": [
+      {
+        "field": "voice",
+        "value": "Plain and warm, like a neighbour who fixes cars.",
+        "source": "brief"
+      },
+      {
+        "field": "never",
+        "value": "Never promise a same-day repair.",
+        "source": "brief"
+      }
+    ]
+  },
+  "response": {
+    "error_code": "MODEL_OUTPUT_INVALID",
+    "message": "the model's answer failed a shape check: the model's body contains an HTML tag",
+    "usage": {
+      "input_tokens": 1720,
+      "output_tokens": 41,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 1310
+    }
+  }
+}

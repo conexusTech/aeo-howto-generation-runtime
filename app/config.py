@@ -61,6 +61,11 @@ class Settings(BaseSettings):
     #: ceiling of 2000 holds.
     HOWTO_GENERATION_CUSTOMER_MESSAGE_MAX_TOKENS: int = Field(default=1500, ge=256, le=2000)
 
+    #: `task: "review_reply"`'s own budget: a few sentences (a reply is at
+    #: most 4,000 characters) plus low-effort thinking. Not streamed, for the
+    #: reason above; the same ceiling of 2000 holds.
+    HOWTO_GENERATION_REVIEW_REPLY_MAX_TOKENS: int = Field(default=1500, ge=256, le=2000)
+
     #: The build serving a request, echoed in the audit record.
     #:
     #: Stamped at deploy time from the image tag (the git SHA), so it identifies

@@ -1,0 +1,33 @@
+{
+  "request": {
+    "task": "review_reply",
+    "request_id": "7a1c4b5d-9e6f-4d8a-8b2c-3d4e5f6a7b8c",
+    "organization_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    "stars": 5,
+    "review_text": "",
+    "reviewer_first_name": null,
+    "business_name": "Ridgeway Auto Care",
+    "location_name": "Store 101",
+    "services": [
+      "Synthetic oil change"
+    ],
+    "tone": "neutral",
+    "voice": []
+  },
+  "response": {
+    "task": "review_reply",
+    "body": "Thank you for your rating of Store 101. We appreciate you trusting us with the synthetic oil change. We are glad you came in, and we hope to see you again. This is a stub reply, written without a model.",
+    "audit": {
+      "model_id": "stub",
+      "prompt_version": "review-reply-1",
+      "build_version": null,
+      "organization_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+    },
+    "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+    }
+  }
+}

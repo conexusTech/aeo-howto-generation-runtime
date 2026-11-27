@@ -1,0 +1,42 @@
+{
+  "request": {
+    "task": "review_reply",
+    "request_id": "6f0b3a4c-8d5e-4c7f-9a1b-2c3d4e5f6a7b",
+    "organization_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    "stars": 3,
+    "review_text": "Work was fine but the waiting room was cold and nobody told me when it was ready.",
+    "reviewer_first_name": "Jordan",
+    "business_name": "Ridgeway Auto Care",
+    "location_name": "Store 101",
+    "services": [],
+    "tone": "casual",
+    "voice": [
+      {
+        "field": "tone",
+        "value": "casual",
+        "source": "onboarding_profile"
+      },
+      {
+        "field": "words_to_avoid",
+        "value": "cheap, deal",
+        "source": "onboarding_profile"
+      }
+    ]
+  },
+  "response": {
+    "task": "review_reply",
+    "body": "Thank you, Jordan, for your review of Store 101. We are sorry it fell short, and we would like to hear more. Please get in touch with Store 101 so we can talk it over. This is a stub reply, written without a model.",
+    "audit": {
+      "model_id": "stub",
+      "prompt_version": "review-reply-1",
+      "build_version": null,
+      "organization_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+    },
+    "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+    }
+  }
+}

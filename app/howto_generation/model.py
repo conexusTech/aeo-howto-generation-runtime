@@ -39,6 +39,8 @@ from app.howto_generation.contracts import (
 from app.howto_generation.customer_message_prompt import TOOL_NAME as CUSTOMER_MESSAGE_TOOL_NAME
 from app.howto_generation.customer_message_prompt import CustomerMessagePrompt, sms_characters
 from app.howto_generation.prompt import PromptComposition
+from app.howto_generation.review_reply_prompt import TOOL_NAME as REVIEW_REPLY_TOOL_NAME
+from app.howto_generation.review_reply_prompt import ReviewReplyPrompt
 from app.howto_generation.section_prompt import BrandFact, SectionCopyPrompt
 from app.howto_generation.talk_track_prompt import TOOL_NAME as TALK_TRACK_TOOL_NAME
 from app.howto_generation.talk_track_prompt import TalkTrackPrompt
@@ -144,6 +146,18 @@ class DraftedCustomerMessage(BaseModel):
     usage: TokenUsage | None = None
 
 
+class DraftedReviewReply(BaseModel):
+    """One review reply as the model produced it, before the shape checks;
+    the same standing as `DraftedTalkTrack`."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    body: str | None = None
+    tool_called: bool = False
+    model_id: str | None = None
+    usage: TokenUsage | None = None
+
+
 class ChatModel(ABC):
     """Injectable model. Synchronous, matching the deterministic pipeline; the
     server dispatches it off the event loop."""
@@ -172,6 +186,11 @@ class ChatModel(ABC):
         as `draft_section_copy`: a double without it answers `GENERATION_FAILED`."""
         raise NotImplementedError(f"{type(self).__name__} does not draft customer messages")
 
+    def draft_review_reply(self, *, prompt: ReviewReplyPrompt) -> DraftedReviewReply:
+        """Draft one review reply. Not abstract, for the same reason as
+        `draft_section_copy`: a double without it answers `GENERATION_FAILED`."""
+        raise NotImplementedError(f"{type(self).__name__} does not draft review replies")
+
 
 class FakeChatModel(ChatModel):
     """Test double. Returns a scripted article, or a deterministic default."""
@@ -183,12 +202,14 @@ class FakeChatModel(ChatModel):
         campaign_email: DraftedCampaignEmail | None = None,
         talk_track: DraftedTalkTrack | None = None,
         customer_message: DraftedCustomerMessage | None = None,
+        review_reply: DraftedReviewReply | None = None,
     ) -> None:
         self._article = article
         self._section_copy = section_copy
         self._campaign_email = campaign_email
         self._talk_track = talk_track
         self._customer_message = customer_message
+        self._review_reply = review_reply
         #: Every prompt it was called with, so tests can assert on what the
         #: model was actually told rather than only on what came back.
         self.calls: list[PromptComposition] = []
@@ -196,6 +217,13 @@ class FakeChatModel(ChatModel):
         self.campaign_calls: list[CampaignEmailPrompt] = []
         self.talk_track_calls: list[TalkTrackPrompt] = []
         self.customer_message_calls: list[CustomerMessagePrompt] = []
+        self.review_reply_calls: list[ReviewReplyPrompt] = []
+
+    def draft_review_reply(self, *, prompt: ReviewReplyPrompt) -> DraftedReviewReply:
+        self.review_reply_calls.append(prompt)
+        if self._review_reply is not None:
+            return self._review_reply
+        return stub_review_reply(prompt)
 
     def draft_customer_message(self, *, prompt: CustomerMessagePrompt) -> DraftedCustomerMessage:
         self.customer_message_calls.append(prompt)
@@ -813,6 +841,45 @@ def stub_customer_message(prompt: CustomerMessagePrompt) -> DraftedCustomerMessa
     return DraftedCustomerMessage(body=body, tool_called=True, model_id=STUB_MODEL_ID)
 
 
+_STUB_REVIEW_REPLY_NOTE = "This is a stub reply, written without a model."
+
+
+def stub_review_reply(prompt: ReviewReplyPrompt) -> DraftedReviewReply:
+    """A deterministic reply built from the request, for local runs: thanks
+    for the review (or the rating, when it has no words) of the location, by
+    the reviewer's first name when given; the first matched service when
+    there is one; for 4 and 5 stars a hope to see them again, for 1 to 3 an
+    apology that it fell short and an invitation to get in touch with the
+    location by its name; and a line saying it is a stub.
+
+    🔴 **It never reads the review's words**, only whether there are any, so
+    no reviewer's text can reach a stub reply. It writes no digit of its own,
+    no price, no vehicle, no link and no name but the ones the request gives.
+    Same request, same reply; `tests/fixtures/review-reply.*.json` record
+    three, and a change here means re-recording
+    (`scripts/record_review_reply_stub_fixtures.py`).
+    """
+    request = prompt.request
+    name = _one_line(request.reviewer_first_name or "")
+    place = _one_line(request.location_name)
+    what = "review" if request.review_text.strip() else "rating"
+    parts = [
+        f"Thank you, {name}, for your {what} of {place}." if name else f"Thank you for your {what} of {place}."
+    ]
+    if request.services:
+        parts.append(f"We appreciate you trusting us with the {_lower_first(_one_line(request.services[0]))}.")
+    parts.append(
+        "We are glad you came in, and we hope to see you again."
+        if request.stars >= 4
+        else (
+            "We are sorry it fell short, and we would like to hear more. "
+            f"Please get in touch with {place} so we can talk it over."
+        )
+    )
+    parts.append(_STUB_REVIEW_REPLY_NOTE)
+    return DraftedReviewReply(body=" ".join(parts), tool_called=True, model_id=STUB_MODEL_ID)
+
+
 #: The four section types, in READING order — which is also the order the tool
 #: advertises them in, because the sequence is a hint the model uses and
 #: alphabetising it would throw that away. `in` works on a tuple, so the
@@ -1069,6 +1136,31 @@ _CUSTOMER_MESSAGE_TOOL: dict[str, Any] = {
 #: Effort for a customer message: a short, rule-bound note, as an email is.
 CUSTOMER_MESSAGE_EFFORT = "low"
 
+#: The review-reply envelope: the body, nothing else. A HINT, as for the other
+#: tools: `review_reply.handle` reads only this key, only as a string, and
+#: checks its shape.
+_REVIEW_REPLY_TOOL: dict[str, Any] = {
+    "name": REVIEW_REPLY_TOOL_NAME,
+    "description": (
+        "Emit the reply. Call this exactly once; it is the only way the "
+        "reply is delivered. Do not reply in prose instead; prose is discarded."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "body": {
+                "type": "string",
+                "description": "Plain text: the public reply, in one or two short paragraphs.",
+            },
+        },
+        "required": ["body"],
+        "additionalProperties": False,
+    },
+}
+
+#: Effort for a review reply: a few rule-bound sentences.
+REVIEW_REPLY_EFFORT = "low"
+
 #: Effort for a campaign email: a short, rule-bound note, not an essay.
 #: `output_config.effort` is accepted by the Mantle endpoint (measured on the
 #: sibling runtime); `output_config.format` is the part it refuses.
@@ -1093,6 +1185,7 @@ class BedrockChatModel(ChatModel):
         campaign_email_max_tokens: int = 2000,
         talk_track_max_tokens: int = 1500,
         customer_message_max_tokens: int = 1500,
+        review_reply_max_tokens: int = 1500,
     ) -> None:
         # Lazy: this module imports without the SDK present.
         from anthropic import AnthropicBedrockMantle
@@ -1103,6 +1196,7 @@ class BedrockChatModel(ChatModel):
         self._campaign_email_max_tokens = campaign_email_max_tokens
         self._talk_track_max_tokens = talk_track_max_tokens
         self._customer_message_max_tokens = customer_message_max_tokens
+        self._review_reply_max_tokens = review_reply_max_tokens
 
     def generate(self, *, prompt: PromptComposition) -> GeneratedArticle:
         stable, volatile = prompt.split()
@@ -1191,6 +1285,29 @@ class BedrockChatModel(ChatModel):
         subject, body = data.get("subject"), data.get("body")
         return DraftedCustomerMessage(
             subject=subject if isinstance(subject, str) else None,
+            body=body if isinstance(body, str) else None,
+            tool_called=True,
+            model_id=self._model_id,
+            usage=usage,
+        )
+
+    def draft_review_reply(self, *, prompt: ReviewReplyPrompt) -> DraftedReviewReply:
+        """One review reply through `_REVIEW_REPLY_TOOL`, on the campaign-email
+        path (`_emit_tool_call`): the rules as one cached system block, the
+        data in the user turn, unforced then one forced retry, not streamed,
+        low effort, its own budget. Nothing of the model's text is logged."""
+        data, usage = self._emit_tool_call(
+            system_text=prompt.system,
+            user_text=prompt.user,
+            tool=_REVIEW_REPLY_TOOL,
+            effort=REVIEW_REPLY_EFFORT,
+            max_tokens=self._review_reply_max_tokens,
+            label="review reply",
+        )
+        if data is None:
+            return DraftedReviewReply(tool_called=False, model_id=self._model_id, usage=usage)
+        body = data.get("body")
+        return DraftedReviewReply(
             body=body if isinstance(body, str) else None,
             tool_called=True,
             model_id=self._model_id,
@@ -1665,6 +1782,7 @@ def get_chat_model(
     campaign_email_max_tokens: int = 2000,
     talk_track_max_tokens: int = 1500,
     customer_message_max_tokens: int = 1500,
+    review_reply_max_tokens: int = 1500,
 ) -> ChatModel:
     """Build the production model. Called by the server entry."""
     return BedrockChatModel(
@@ -1674,4 +1792,5 @@ def get_chat_model(
         campaign_email_max_tokens=campaign_email_max_tokens,
         talk_track_max_tokens=talk_track_max_tokens,
         customer_message_max_tokens=customer_message_max_tokens,
+        review_reply_max_tokens=review_reply_max_tokens,
     )

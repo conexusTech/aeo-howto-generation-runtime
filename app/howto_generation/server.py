@@ -22,12 +22,20 @@ from pydantic import ValidationError
 
 from app.config import get_settings
 from app.howto_generation import model as model_module
-from app.howto_generation import campaign_email, customer_message, runtime, section_copy, talk_track
+from app.howto_generation import (
+    campaign_email,
+    customer_message,
+    review_reply,
+    runtime,
+    section_copy,
+    talk_track,
+)
 from app.howto_generation.contracts import (
     CampaignEmailRequest,
     CustomerMessageRequest,
     ErrorResponse,
     GenerationRequest,
+    ReviewReplyRequest,
     SectionCopyRequest,
     TalkTrackRequest,
     Task,
@@ -59,7 +67,8 @@ def get_chat_model() -> ChatModel:
             # and approving it.
             logger.warning(
                 "HOWTO_GENERATION_USE_STUB_MODEL is ON — articles, section "
-                "copy, campaign emails, talk tracks and customer messages are CANNED, "
+                "copy, campaign emails, talk tracks, customer messages and review "
+                "replies are CANNED, "
                 "no model is being called. This must never be set outside a "
                 "local run."
             )
@@ -71,6 +80,7 @@ def get_chat_model() -> ChatModel:
             campaign_email_max_tokens=settings.HOWTO_GENERATION_CAMPAIGN_EMAIL_MAX_TOKENS,
             talk_track_max_tokens=settings.HOWTO_GENERATION_TALK_TRACK_MAX_TOKENS,
             customer_message_max_tokens=settings.HOWTO_GENERATION_CUSTOMER_MESSAGE_MAX_TOKENS,
+            review_reply_max_tokens=settings.HOWTO_GENERATION_REVIEW_REPLY_MAX_TOKENS,
         )
     return _model_singleton
 
@@ -124,7 +134,8 @@ async def invocations(
     """Generate or regenerate one article, or (`task: "section_copy"`) draft
     one site section's copy, or (`task: "campaign_email"`) draft one campaign
     email, or (`task: "talk_track"`) draft one rep's talk track, or
-    (`task: "customer_message"`) draft one text or email to a customer.
+    (`task: "customer_message"`) draft one text or email to a customer, or
+    (`task: "review_reply"`) draft one public reply to a Google review.
 
     🔴 **Every outcome is HTTP 200 with a typed body.** AgentCore reports a
     non-2xx as an invocation failure and the body is frequently discarded on the
@@ -145,7 +156,7 @@ async def invocations(
         if task not in _TASKS:
             raise ValueError(
                 "task must be 'article', 'section_copy', 'campaign_email', "
-                f"'talk_track' or 'customer_message', got {task!r}"
+                f"'talk_track', 'customer_message' or 'review_reply', got {task!r}"
             )
         parsed: (
             GenerationRequest
@@ -153,6 +164,7 @@ async def invocations(
             | CampaignEmailRequest
             | TalkTrackRequest
             | CustomerMessageRequest
+            | ReviewReplyRequest
         )
         if task == "section_copy":
             parsed = SectionCopyRequest.model_validate(payload)
@@ -162,6 +174,8 @@ async def invocations(
             parsed = TalkTrackRequest.model_validate(payload)
         elif task == "customer_message":
             parsed = CustomerMessageRequest.model_validate(payload)
+        elif task == "review_reply":
+            parsed = ReviewReplyRequest.model_validate(payload)
         else:
             parsed = GenerationRequest.model_validate(payload)
     except ValidationError as exc:
@@ -205,6 +219,10 @@ async def invocations(
         elif isinstance(parsed, CustomerMessageRequest):
             result = await run_in_threadpool(
                 customer_message.handle, parsed, model=model, settings=settings
+            )
+        elif isinstance(parsed, ReviewReplyRequest):
+            result = await run_in_threadpool(
+                review_reply.handle, parsed, model=model, settings=settings
             )
         else:
             result = await run_in_threadpool(

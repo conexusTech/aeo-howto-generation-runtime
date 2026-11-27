@@ -1,0 +1,44 @@
+{
+  "request": {
+    "task": "review_reply",
+    "request_id": "4d8f1e2a-6b3c-4a5d-9e7f-0a1b2c3d4e5f",
+    "organization_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    "stars": 5,
+    "review_text": "Brought my car in for a grinding noise. Dana explained the brake job before starting and had it done by lunch. Fair and honest.",
+    "reviewer_first_name": "Marcus",
+    "business_name": "Ridgeway Auto Care",
+    "location_name": "Store 101",
+    "services": [
+      "Front brake pads and rotors"
+    ],
+    "tone": "neutral",
+    "voice": [
+      {
+        "field": "voice",
+        "value": "Plain and warm, like a neighbour who fixes cars.",
+        "source": "brief"
+      },
+      {
+        "field": "never",
+        "value": "Never promise a same-day repair.",
+        "source": "brief"
+      }
+    ]
+  },
+  "response": {
+    "task": "review_reply",
+    "body": "Thank you, Marcus. We are glad Dana could walk you through the front brake pads and rotors before we started, and that you were back on the road by lunch.\n\nWe hope to see you again at Store 101.",
+    "audit": {
+      "model_id": "anthropic.claude-sonnet-5",
+      "prompt_version": "review-reply-1",
+      "build_version": null,
+      "organization_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+    },
+    "usage": {
+      "input_tokens": 1720,
+      "output_tokens": 96,
+      "cache_read_tokens": 1310,
+      "cache_write_tokens": 0
+    }
+  }
+}

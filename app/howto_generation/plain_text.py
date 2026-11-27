@@ -9,7 +9,7 @@
   subject and body checked whole (`shaped_subject`, `shaped_body`), failing
   as `ShapeFailure`.
 
-`campaign_email`, `talk_track` and `customer_message` use these, so the tasks
+`campaign_email`, `talk_track`, `customer_message` and `review_reply` use these, so the tasks
 cannot disagree about what a tag, a control character or a valid subject is.
 Content rules are not here: they are the gateway's.
 """

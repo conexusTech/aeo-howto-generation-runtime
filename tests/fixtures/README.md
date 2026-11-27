@@ -40,3 +40,17 @@
   nothing from the note. **That answer is hand-written, like
   `success`'s, never a model's output: no recording here is a real model
   call.** The gateway copies all five into its own `__fixtures__/`.
+- `review-reply.*.json` are the `review_reply` contract, **owned here** like
+  the customer message's: five `{"request", "response"}` pairs, every request
+  written by hand, every answer recorded from the real handler by
+  `scripts/record_review_reply_stub_fixtures.py` (into this directory only).
+  `five-star-matched` and `one-star-matched` are a scripted model's replies,
+  with usage; `three-star-unmatched` and `empty-text` (a star-only rating with
+  no name) the stub's; `model-output-invalid` the refusal of an HTML answer on
+  the five-star request, with the usage it spent.
+  **The scripted replies are hand-written, never a model's output: no
+  recording here is a real model call.** The one-star review claims a free oil
+  change was promised; its reply promises nothing.
+  `tests/test_review_reply_fixtures.py` runs the script's `--check`; re-record
+  after any change to the stub, the handler or the response shape. The
+  gateway copies all five into its own `__fixtures__/`.
