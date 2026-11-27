@@ -1,0 +1,203 @@
+{
+  "request": {
+    "task": "customer_message",
+    "request_id": "8f2d5b3c-0e4a-4c9b-b7d6-3a1f2e4d5c6b",
+    "organization_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    "channel": "email",
+    "tone": "formal",
+    "pack": [
+      {
+        "section": "record",
+        "facts": [
+          {
+            "field": "name",
+            "value": "Dana Ruiz",
+            "source": "customer_record"
+          },
+          {
+            "field": "relationship",
+            "value": "customer",
+            "source": "customer_record"
+          },
+          {
+            "field": "consent",
+            "value": "transactional",
+            "source": "customer_record"
+          },
+          {
+            "field": "rep",
+            "value": "Sam",
+            "source": "customer_record"
+          }
+        ]
+      },
+      {
+        "section": "location",
+        "facts": [
+          {
+            "field": "name",
+            "value": "Store 101",
+            "source": "location"
+          },
+          {
+            "field": "phone",
+            "value": "(555) 010-0101",
+            "source": "location"
+          },
+          {
+            "field": "hours",
+            "value": "Monday 08:00-17:00",
+            "source": "location"
+          },
+          {
+            "field": "hours",
+            "value": "Saturday 09:00-13:00",
+            "source": "location"
+          },
+          {
+            "field": "hours",
+            "value": "Sunday closed",
+            "source": "location"
+          },
+          {
+            "field": "booking_link",
+            "value": "https://book.example.com/store-101",
+            "source": "workflow_settings"
+          }
+        ]
+      },
+      {
+        "section": "vehicles",
+        "facts": [
+          {
+            "field": "vehicle",
+            "value": "2019 Honda Civic",
+            "source": "shop_system"
+          },
+          {
+            "field": "last_mileage",
+            "value": "41,200 miles",
+            "source": "shop_system"
+          },
+          {
+            "field": "last_mileage_on",
+            "value": "2026-10-03",
+            "source": "shop_system"
+          },
+          {
+            "field": "estimated_mileage",
+            "value": "about 43,000 miles",
+            "source": "shop_system"
+          }
+        ]
+      },
+      {
+        "section": "service_history",
+        "facts": [
+          {
+            "field": "visit_on",
+            "value": "2026-10-03",
+            "source": "shop_system"
+          },
+          {
+            "field": "vehicle",
+            "value": "2019 Honda Civic",
+            "source": "shop_system"
+          },
+          {
+            "field": "services",
+            "value": "Oil change; Tire rotation",
+            "source": "shop_system"
+          },
+          {
+            "field": "total",
+            "value": "$89.95",
+            "source": "shop_system"
+          }
+        ]
+      },
+      {
+        "section": "declined_work",
+        "facts": [
+          {
+            "field": "declined_job",
+            "value": "Front brake pads",
+            "source": "shop_system"
+          },
+          {
+            "field": "declined_on",
+            "value": "2026-10-03",
+            "source": "shop_system"
+          },
+          {
+            "field": "vehicle",
+            "value": "2019 Honda Civic",
+            "source": "shop_system"
+          },
+          {
+            "field": "price",
+            "value": "$240",
+            "source": "shop_system"
+          }
+        ]
+      },
+      {
+        "section": "conversation",
+        "facts": [
+          {
+            "field": "outbound",
+            "value": "Your Civic is ready for pickup.",
+            "source": "conversation"
+          },
+          {
+            "field": "inbound",
+            "value": "Thanks, on my way.",
+            "source": "conversation"
+          }
+        ]
+      },
+      {
+        "section": "voice",
+        "facts": [
+          {
+            "field": "tone",
+            "value": "neutral",
+            "source": "onboarding_profile"
+          },
+          {
+            "field": "words_to_avoid",
+            "value": "cheap",
+            "source": "onboarding_profile"
+          }
+        ]
+      },
+      {
+        "section": "note",
+        "facts": [
+          {
+            "field": "note",
+            "value": "Mention that Saturday mornings are open.",
+            "source": "rep_note"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "task": "customer_message",
+    "subject": "A note from Store 101",
+    "body": "Hi Dana Ruiz, this is Store 101.\n\nYour 2019 Honda Civic had front brake pads recommended on October 3, 2026.\n\nReply to this email and we can find a time.\n\nThis is a stub email, written without a model.",
+    "audit": {
+      "model_id": "stub",
+      "prompt_version": "customer-message-1",
+      "build_version": null,
+      "organization_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+    },
+    "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+    }
+  }
+}

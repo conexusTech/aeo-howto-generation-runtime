@@ -105,7 +105,7 @@ class CorpusArticle(BaseModel):
 
 #: The jobs `POST /invocations` does. `article` is the default so every
 #: request written before `section_copy` existed means exactly what it meant.
-Task = Literal["article", "section_copy", "campaign_email", "talk_track"]
+Task = Literal["article", "section_copy", "campaign_email", "talk_track", "customer_message"]
 
 
 class GenerationRequest(BaseModel):
@@ -267,7 +267,7 @@ class ErrorResponse(BaseModel):
     error_code: str
     message: str
     #: What the failed attempt spent, when a model was called and it counts:
-    #: `campaign_email` and `talk_track` set it with `MODEL_OUTPUT_INVALID`
+    #: `campaign_email`, `talk_track` and `customer_message` set it with `MODEL_OUTPUT_INVALID`
     #: (both calls, when the forced retry ran), and with `GENERATION_FAILED`
     #: when the forced retry raised after a billed first call, so the gateway
     #: settles what was spent measured rather than guessing (review round 1,
@@ -1084,4 +1084,139 @@ class TalkTrackResponse(BaseModel):
     #: surrounding whitespace removed.
     talk_track: str
     audit: TalkTrackAudit
+    usage: TokenUsage = Field(default_factory=TokenUsage)
+
+
+# ===========================================================================
+# task: "customer_message" — CRM-4 `customer-message-task` (the runtime half
+# of "Draft with AI": one text or email to one customer, R-104, R-106)
+#
+# The gateway sends its context pack as it shows it to the person (sections of
+# facts, each with where it came from; a person's note is its `note` section),
+# the channel, the tone and, for a text, the location's segment limit. Every
+# fact value is untrusted: shown to the model only inside one nonce-tagged data
+# block
+# (`customer_message_prompt`). The answer is shape-checked only; every content
+# rule (prices, urgency, the estimate's label, one call to action, the segment
+# limit) is the gateway's checker, run on whatever comes back.
+#
+# This runtime fixes the contract; the gateway mirrors
+# `tests/fixtures/customer-message.*.json`. Every object refuses an unknown
+# key, and string bounds are refusals, not cuts.
+# ===========================================================================
+
+#: The most the pack may take, as compact JSON in UTF-8 bytes: the gateway's
+#: `CUSTOMER_PACK_MAX_BYTES`, which it measures on a larger form of the same
+#: facts, so a pack it built is never refused here.
+MAX_CUSTOMER_PACK_BYTES = 32_768
+
+CustomerMessageChannel = Literal["sms", "email"]
+#: The onboarding profile's `tone_formality` values, the gateway's presets.
+CustomerMessageTone = Literal["formal", "neutral", "casual"]
+#: The sections the gateway's pack holds (`packFacts`), each at most once.
+CustomerPackSectionName = Literal[
+    "record",
+    "location",
+    "vehicles",
+    "service_history",
+    "declined_work",
+    "appointments",
+    "finding",
+    "conversation",
+    "note",
+    "voice",
+]
+#: Where a fact came from: the gateway's `DRAFT_FACT_SOURCES`.
+CustomerFactSource = Literal[
+    "onboarding_profile",
+    "location",
+    "finding",
+    "customer_record",
+    "prospect_record",
+    "reference_customers",
+    "sequence",
+    "workflow_settings",
+    "rep_note",
+    "shop_system",
+    "conversation",
+]
+
+
+class CustomerPackFact(BaseModel):
+    """One fact on file: what it is, its value, where it came from (R-105)."""
+
+    model_config = _INBOUND_STRICT
+
+    #: A name's characters only (`declined_job`): never free text.
+    field: str = Field(pattern=r"^[a-z][a-z_]{0,39}$")
+    value: str = Field(min_length=1, max_length=1000)
+    source: CustomerFactSource
+
+
+class CustomerPackSection(BaseModel):
+    model_config = _INBOUND_STRICT
+
+    section: CustomerPackSectionName
+    #: The gateway leaves an empty section out. 60 holds its largest, ten
+    #: declined jobs of five facts each.
+    facts: list[CustomerPackFact] = Field(min_length=1, max_length=60)
+
+
+class CustomerMessageRequest(BaseModel):
+    """`task: "customer_message"`. Strict at every level, like `talk_track`:
+    the contract is fixed here and mirrored by the gateway."""
+
+    model_config = _INBOUND_STRICT
+
+    task: Literal["customer_message"]
+    #: The gateway's draft id.
+    request_id: str = Field(pattern=_ID_PATTERN)
+    organization_id: str = Field(pattern=_ID_PATTERN)
+    channel: CustomerMessageChannel
+    tone: CustomerMessageTone
+    #: A text's most SMS segments, the location's limit. Required for `sms`,
+    #: absent or null for `email`.
+    segment_limit: int | None = Field(default=None, ge=1, le=10, strict=True)
+    #: Required; an empty pack is valid. A person's note travels here, as its
+    #: `note` section (source `rep_note`), never as a key of its own.
+    pack: list[CustomerPackSection] = Field(max_length=10)
+
+    @model_validator(mode="after")
+    def _channel_and_sections_agree(self) -> CustomerMessageRequest:
+        if self.channel == "sms" and self.segment_limit is None:
+            raise ValueError("a text (channel 'sms') needs segment_limit")
+        if self.channel == "email" and self.segment_limit is not None:
+            raise ValueError("an email takes no segment_limit")
+        names = [s.section for s in self.pack]
+        if len(set(names)) != len(names):
+            raise ValueError("a pack section appears more than once")
+        packed = json.dumps(
+            [s.model_dump(mode="json") for s in self.pack], ensure_ascii=False, separators=(",", ":")
+        )
+        if len(packed.encode("utf-8")) > MAX_CUSTOMER_PACK_BYTES:
+            raise ValueError(f"the pack is over {MAX_CUSTOMER_PACK_BYTES} bytes")
+        return self
+
+
+class CustomerMessageAudit(BaseModel):
+    """What produced the draft. The gateway keeps it with the draft (R-109)."""
+
+    model_config = _OUTBOUND
+
+    model_id: str
+    prompt_version: str
+    build_version: str | None = None
+    organization_id: str
+
+
+class CustomerMessageResponse(BaseModel):
+    model_config = _OUTBOUND
+
+    task: Literal["customer_message"] = "customer_message"
+    #: An email's one-line subject; null for a text.
+    subject: str | None
+    #: Plain text, `\n` line endings, paragraphs separated by a blank line,
+    #: surrounding whitespace removed.
+    body: str
+    audit: CustomerMessageAudit
     usage: TokenUsage = Field(default_factory=TokenUsage)

@@ -56,6 +56,11 @@ class Settings(BaseSettings):
     #: Not streamed, for the reason above; the same ceiling of 2000 holds.
     HOWTO_GENERATION_TALK_TRACK_MAX_TOKENS: int = Field(default=1500, ge=256, le=2000)
 
+    #: `task: "customer_message"`'s own budget: one text or short email plus
+    #: low-effort thinking. Not streamed, for the reason above; the same
+    #: ceiling of 2000 holds.
+    HOWTO_GENERATION_CUSTOMER_MESSAGE_MAX_TOKENS: int = Field(default=1500, ge=256, le=2000)
+
     #: The build serving a request, echoed in the audit record.
     #:
     #: Stamped at deploy time from the image tag (the git SHA), so it identifies

@@ -21,3 +21,15 @@
   `tests/test_talk_track_fixtures.py` runs the script's `--check`, so the files
   must stay byte-equal to what the handler answers; re-record after any change
   to the stub, the handler or the response shape.
+- `customer-message.{sms,email}.json` are the `customer_message` contract,
+  **owned here** like the talk track's: each a hand-written request (one per
+  channel, the pack as the gateway's `packFacts` lays it out, a note as its
+  `note` section) and the stub's answer to it.
+  `customer-message.success.json` is a scripted model's answer to the email
+  request, with usage; `customer-message.model-output-invalid.json` the
+  refusal a model that never called the tool gets on the text request, with
+  the usage it spent. Every answer is recorded from the real handler by
+  `scripts/record_customer_message_stub_fixtures.py` (into this directory
+  only); `tests/test_customer_message_fixtures.py` runs its `--check`, so
+  re-record after any change to the stub, the handler or the response shape.
+  The gateway copies all four into its own `__fixtures__/`.

@@ -5,11 +5,13 @@
   tag, and so cannot close the block it sits in.
 - **Out:** the SHAPE of a plain-text answer: no invisible format character
   and `\\n` line endings (`answer_text`, `paragraphs`), no HTML tag
-  (`HTML_TAG`) and no control character (`has_control`).
+  (`HTML_TAG`) and no control character (`has_control`); and an email's
+  subject and body checked whole (`shaped_subject`, `shaped_body`), failing
+  as `ShapeFailure`.
 
-`campaign_email` and `talk_track` both use these, so the two tasks cannot
-disagree about what a tag or a control character is. Content rules are not
-here: they are the gateway's.
+`campaign_email`, `talk_track` and `customer_message` use these, so the tasks
+cannot disagree about what a tag, a control character or a valid subject is.
+Content rules are not here: they are the gateway's.
 """
 
 from __future__ import annotations
@@ -87,3 +89,43 @@ def has_control(text: str) -> bool:
         or unicodedata.category(ch) in _SEPARATOR_CATEGORIES
         for ch in text
     )
+
+
+class ShapeFailure(Exception):
+    """A shape check the model's answer failed. `check` is a fixed name and
+    the message fixed text: neither ever carries the model's words."""
+
+    def __init__(self, check: str, message: str) -> None:
+        super().__init__(check)
+        self.check = check
+        self.message = message
+
+
+def shaped_subject(raw: str | None) -> str:
+    """An email subject as returned: one line, no tag, no control character."""
+    if raw is None:
+        raise ShapeFailure("missing_subject", "the model's answer has no subject")
+    subject = answer_text(raw).strip()
+    if not subject:
+        raise ShapeFailure("empty_subject", "the model's subject is empty")
+    if "\n" in subject:
+        raise ShapeFailure("multi_line_subject", "the model's subject spans more than one line")
+    if has_control(subject):
+        raise ShapeFailure("subject_control", "the model's subject contains a control character")
+    if HTML_TAG.search(subject):
+        raise ShapeFailure("subject_html", "the model's subject contains an HTML tag")
+    return subject
+
+
+def shaped_body(raw: str | None) -> str:
+    """A body as returned (`paragraphs`): no tag, no control character."""
+    if raw is None:
+        raise ShapeFailure("missing_body", "the model's answer has no body")
+    body = paragraphs(raw)
+    if not body:
+        raise ShapeFailure("empty_body", "the model's body is empty")
+    if has_control(body):
+        raise ShapeFailure("body_control", "the model's body contains a control character")
+    if HTML_TAG.search(body):
+        raise ShapeFailure("body_html", "the model's body contains an HTML tag")
+    return body

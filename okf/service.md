@@ -68,5 +68,6 @@ control on publication in V1.
 - The second task, copy for one site section: [lib/section-copy](/lib/section-copy.md)
 - The third task, one campaign email for Meriwether CRM: [lib/campaign-email](/lib/campaign-email.md)
 - The fourth task, a rep's talk track for one customer, for Meriwether CRM: [lib/talk-track](/lib/talk-track.md)
+- The fifth task, one text or email to a customer from the gateway's context pack, for Meriwether CRM: [lib/customer-message](/lib/customer-message.md)
 - What must be true: [capabilities/](/capabilities/howto-article-generation.md), proven by [qa/](/qa/howto-article-generation.md)
 - Run it on this machine: [playbooks/run-locally](/playbooks/run-locally.md)

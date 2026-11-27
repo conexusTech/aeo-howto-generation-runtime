@@ -1,5 +1,37 @@
 # Log
 
+## 2026-11-27
+
+### Update
+
+`task: "customer_message"` (`customer-message-task`, Meriwether CRM CRM-4; R-104, R-106; the runtime half of
+"Draft with AI"): one text or email to a customer, drafted from the gateway's context pack (`packFacts`:
+sections of `{field, value, source}`), the channel, the tone, a text's segment limit and an optional note.
+The pack and the note travel as one nonce-tagged data block; the system half states R-106 (only the pack's
+facts; no invented price, discount, deadline, diagnosis or safety claim; urgency only for a job with an
+`urgency` fact; an estimate written with "about"; one call to action; a text within the characters its
+segments hold; an email's subject one line; never a `words_to_avoid` word) and is pinned by sha256 under
+`customer-message-1`. Shape checks only, the campaign email's own; a text's subject is never read. Usage on
+every answer, a billed call followed by a failed retry included. Its own budget,
+`HOWTO_GENERATION_CUSTOMER_MESSAGE_MAX_TOKENS`, 1500, on the shared non-streamed `_emit_tool_call`. This
+runtime owns the contract; the gateway mirrors `tests/fixtures/customer-message.{sms,email}.json`, recorded by
+`scripts/record_customer_message_stub_fixtures.py` (`--check` runs in the suite). Seeded
+`lib/customer-message`, `capabilities/customer-message-generation` and `qa/customer-message-generation`. Not
+deployed; no real model has drafted a customer message. Break-proofs, each reverted: a fixed nonce, unescaped
+tags, a lenient top level, the segment limit unchecked, usage dropped from the refusal, the body logged, the
+tool call unchecked and a price in the stub each took the suite red.
+
+Review round 1 on `customer-message-task`, same day (security PASS, quality PASS). The top-level `note` is
+gone: a person's note travels once, as the pack's `note` section (source `rep_note`), and the data block is
+`{"pack": […]}`; `SYSTEM` re-pinned under `customer-message-1`, since no draft was ever stored under it. The
+pack is required (an empty list is valid) and bounded at 32,768 bytes of compact UTF-8 JSON, the gateway's
+`CUSTOMER_PACK_MAX_BYTES`. The subject and body shape checks moved from `campaign_email` into `plain_text` as
+`shaped_subject`, `shaped_body` and `ShapeFailure`, used by both email tasks (the campaign suite and its
+recordings unchanged). Two more recordings: a scripted email with usage and the refusal with usage. The stub
+reads a day through `date.fromisoformat`, so `2026-02-31` is written as given. Break-proofs, each reverted:
+the bound off, the bound counting characters, a top-level `note` back, the pack optional, an impossible day
+spoken and a private copy left in `campaign_email` each took the suite red.
+
 ## 2026-11-25
 
 ### Update

@@ -23,13 +23,13 @@ Open Knowledge Format bundle for this repo. Start at [service.md](/service.md).
 
 - [service.md](/service.md) — the repo as a concept; agent entry point
 - [endpoints/](/endpoints/invocations.md) — the two HTTP surfaces
-- [lib/](/lib/slot-resolution.md) — slot resolution, similarity, regeneration, the prompt, the model seam, [section copy](/lib/section-copy.md), [campaign email](/lib/campaign-email.md), [talk track](/lib/talk-track.md)
+- [lib/](/lib/slot-resolution.md) — slot resolution, similarity, regeneration, the prompt, the model seam, [section copy](/lib/section-copy.md), [campaign email](/lib/campaign-email.md), [talk track](/lib/talk-track.md), [customer message](/lib/customer-message.md)
 - [business/](/business/emit-only.md) — domain concepts this repo owns
 - [integrations/](/integrations/bedrock-claude.md) — outward calls
 - [playbooks/](/playbooks/run-locally.md) — operational runbooks
 - [briefs/](/briefs/index.md) — product ⇄ design, before the code
-- [capabilities/](/capabilities/howto-article-generation.md) — what the system does, as scenarios. No status; [section copy generation](/capabilities/section-copy-generation.md) is the second, [talk track generation](/capabilities/talk-track-generation.md) the third
-- [qa/](/qa/howto-article-generation.md) — one checklist per capability; every requirement has a check; [section copy generation](/qa/section-copy-generation.md), [talk track generation](/qa/talk-track-generation.md)
+- [capabilities/](/capabilities/howto-article-generation.md) — what the system does, as scenarios. No status; [section copy generation](/capabilities/section-copy-generation.md) is the second, [talk track generation](/capabilities/talk-track-generation.md) the third, [customer message generation](/capabilities/customer-message-generation.md) the fourth
+- [qa/](/qa/howto-article-generation.md) — one checklist per capability; every requirement has a check; [section copy generation](/qa/section-copy-generation.md), [talk track generation](/qa/talk-track-generation.md), [customer message generation](/qa/customer-message-generation.md)
 - [log.md](/log.md) — change history
 
 Reserved: `index.md` and `log.md` are never concept documents.

@@ -22,9 +22,10 @@ from pydantic import ValidationError
 
 from app.config import get_settings
 from app.howto_generation import model as model_module
-from app.howto_generation import campaign_email, runtime, section_copy, talk_track
+from app.howto_generation import campaign_email, customer_message, runtime, section_copy, talk_track
 from app.howto_generation.contracts import (
     CampaignEmailRequest,
+    CustomerMessageRequest,
     ErrorResponse,
     GenerationRequest,
     SectionCopyRequest,
@@ -58,7 +59,7 @@ def get_chat_model() -> ChatModel:
             # and approving it.
             logger.warning(
                 "HOWTO_GENERATION_USE_STUB_MODEL is ON — articles, section "
-                "copy, campaign emails and talk tracks are CANNED, "
+                "copy, campaign emails, talk tracks and customer messages are CANNED, "
                 "no model is being called. This must never be set outside a "
                 "local run."
             )
@@ -69,6 +70,7 @@ def get_chat_model() -> ChatModel:
             max_tokens=settings.HOWTO_GENERATION_MAX_TOKENS,
             campaign_email_max_tokens=settings.HOWTO_GENERATION_CAMPAIGN_EMAIL_MAX_TOKENS,
             talk_track_max_tokens=settings.HOWTO_GENERATION_TALK_TRACK_MAX_TOKENS,
+            customer_message_max_tokens=settings.HOWTO_GENERATION_CUSTOMER_MESSAGE_MAX_TOKENS,
         )
     return _model_singleton
 
@@ -121,7 +123,8 @@ async def invocations(
 ) -> JSONResponse:
     """Generate or regenerate one article, or (`task: "section_copy"`) draft
     one site section's copy, or (`task: "campaign_email"`) draft one campaign
-    email, or (`task: "talk_track"`) draft one rep's talk track.
+    email, or (`task: "talk_track"`) draft one rep's talk track, or
+    (`task: "customer_message"`) draft one text or email to a customer.
 
     🔴 **Every outcome is HTTP 200 with a typed body.** AgentCore reports a
     non-2xx as an invocation failure and the body is frequently discarded on the
@@ -141,16 +144,24 @@ async def invocations(
         task = payload.get("task", "article")
         if task not in _TASKS:
             raise ValueError(
-                "task must be 'article', 'section_copy', 'campaign_email' or "
-                f"'talk_track', got {task!r}"
+                "task must be 'article', 'section_copy', 'campaign_email', "
+                f"'talk_track' or 'customer_message', got {task!r}"
             )
-        parsed: GenerationRequest | SectionCopyRequest | CampaignEmailRequest | TalkTrackRequest
+        parsed: (
+            GenerationRequest
+            | SectionCopyRequest
+            | CampaignEmailRequest
+            | TalkTrackRequest
+            | CustomerMessageRequest
+        )
         if task == "section_copy":
             parsed = SectionCopyRequest.model_validate(payload)
         elif task == "campaign_email":
             parsed = CampaignEmailRequest.model_validate(payload)
         elif task == "talk_track":
             parsed = TalkTrackRequest.model_validate(payload)
+        elif task == "customer_message":
+            parsed = CustomerMessageRequest.model_validate(payload)
         else:
             parsed = GenerationRequest.model_validate(payload)
     except ValidationError as exc:
@@ -190,6 +201,10 @@ async def invocations(
         elif isinstance(parsed, TalkTrackRequest):
             result = await run_in_threadpool(
                 talk_track.handle, parsed, model=model, settings=settings
+            )
+        elif isinstance(parsed, CustomerMessageRequest):
+            result = await run_in_threadpool(
+                customer_message.handle, parsed, model=model, settings=settings
             )
         else:
             result = await run_in_threadpool(

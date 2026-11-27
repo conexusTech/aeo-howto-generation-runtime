@@ -81,49 +81,11 @@ def _failed_after_billing(request: CampaignEmailRequest, failure: ModelCallFaile
     )
 
 
-class _ShapeFailure(Exception):
-    """A shape check the model's answer failed. `check` is a fixed name and
-    the message fixed text: neither ever carries the model's words."""
-
-    def __init__(self, check: str, message: str) -> None:
-        super().__init__(check)
-        self.check = check
-        self.message = message
-
-
-def _shaped_subject(raw: str | None) -> str:
-    if raw is None:
-        raise _ShapeFailure("missing_subject", "the model's answer has no subject")
-    subject = plain_text.answer_text(raw).strip()
-    if not subject:
-        raise _ShapeFailure("empty_subject", "the model's subject is empty")
-    if "\n" in subject:
-        raise _ShapeFailure("multi_line_subject", "the model's subject spans more than one line")
-    if plain_text.has_control(subject):
-        raise _ShapeFailure("subject_control", "the model's subject contains a control character")
-    if plain_text.HTML_TAG.search(subject):
-        raise _ShapeFailure("subject_html", "the model's subject contains an HTML tag")
-    return subject
-
-
-def _shaped_body(raw: str | None) -> str:
-    if raw is None:
-        raise _ShapeFailure("missing_body", "the model's answer has no body")
-    body = plain_text.paragraphs(raw)
-    if not body:
-        raise _ShapeFailure("empty_body", "the model's body is empty")
-    if plain_text.has_control(body):
-        raise _ShapeFailure("body_control", "the model's body contains a control character")
-    if plain_text.HTML_TAG.search(body):
-        raise _ShapeFailure("body_html", "the model's body contains an HTML tag")
-    return body
-
-
 def shape(drafted: DraftedCampaignEmail) -> tuple[str, str]:
-    """The subject and body as returned, or `_ShapeFailure`."""
+    """The subject and body as returned, or `plain_text.ShapeFailure`."""
     if not drafted.tool_called:
-        raise _ShapeFailure("no_tool_call", "the model did not call the emit tool")
-    return _shaped_subject(drafted.subject), _shaped_body(drafted.body)
+        raise plain_text.ShapeFailure("no_tool_call", "the model did not call the emit tool")
+    return plain_text.shaped_subject(drafted.subject), plain_text.shaped_body(drafted.body)
 
 
 def _length(text: str | None) -> int | None:
@@ -143,7 +105,7 @@ def handle(
 
     try:
         subject, body = shape(drafted)
-    except _ShapeFailure as failure:
+    except plain_text.ShapeFailure as failure:
         # Ids, the check's name and lengths. Never the text.
         logger.warning(
             "campaign_email: model output invalid (%s) request_id=%s "

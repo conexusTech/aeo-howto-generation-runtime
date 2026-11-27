@@ -19,6 +19,7 @@ import logging
 import re
 from collections import Counter
 from collections.abc import Sequence
+from datetime import date
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any
 
@@ -35,6 +36,8 @@ from app.howto_generation.contracts import (
     SectionTemplateField,
     TokenUsage,
 )
+from app.howto_generation.customer_message_prompt import TOOL_NAME as CUSTOMER_MESSAGE_TOOL_NAME
+from app.howto_generation.customer_message_prompt import CustomerMessagePrompt, sms_characters
 from app.howto_generation.prompt import PromptComposition
 from app.howto_generation.section_prompt import BrandFact, SectionCopyPrompt
 from app.howto_generation.talk_track_prompt import TOOL_NAME as TALK_TRACK_TOOL_NAME
@@ -127,6 +130,20 @@ class DraftedTalkTrack(BaseModel):
     usage: TokenUsage | None = None
 
 
+class DraftedCustomerMessage(BaseModel):
+    """One customer message as the model produced it, before the shape
+    checks; the same standing as `DraftedCampaignEmail`. A text's subject is
+    never read."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    subject: str | None = None
+    body: str | None = None
+    tool_called: bool = False
+    model_id: str | None = None
+    usage: TokenUsage | None = None
+
+
 class ChatModel(ABC):
     """Injectable model. Synchronous, matching the deterministic pipeline; the
     server dispatches it off the event loop."""
@@ -150,6 +167,11 @@ class ChatModel(ABC):
         `draft_section_copy`: a double without it answers `GENERATION_FAILED`."""
         raise NotImplementedError(f"{type(self).__name__} does not draft talk tracks")
 
+    def draft_customer_message(self, *, prompt: CustomerMessagePrompt) -> DraftedCustomerMessage:
+        """Draft one customer text or email. Not abstract, for the same reason
+        as `draft_section_copy`: a double without it answers `GENERATION_FAILED`."""
+        raise NotImplementedError(f"{type(self).__name__} does not draft customer messages")
+
 
 class FakeChatModel(ChatModel):
     """Test double. Returns a scripted article, or a deterministic default."""
@@ -160,17 +182,26 @@ class FakeChatModel(ChatModel):
         section_copy: DraftedSectionCopy | None = None,
         campaign_email: DraftedCampaignEmail | None = None,
         talk_track: DraftedTalkTrack | None = None,
+        customer_message: DraftedCustomerMessage | None = None,
     ) -> None:
         self._article = article
         self._section_copy = section_copy
         self._campaign_email = campaign_email
         self._talk_track = talk_track
+        self._customer_message = customer_message
         #: Every prompt it was called with, so tests can assert on what the
         #: model was actually told rather than only on what came back.
         self.calls: list[PromptComposition] = []
         self.section_calls: list[SectionCopyPrompt] = []
         self.campaign_calls: list[CampaignEmailPrompt] = []
         self.talk_track_calls: list[TalkTrackPrompt] = []
+        self.customer_message_calls: list[CustomerMessagePrompt] = []
+
+    def draft_customer_message(self, *, prompt: CustomerMessagePrompt) -> DraftedCustomerMessage:
+        self.customer_message_calls.append(prompt)
+        if self._customer_message is not None:
+            return self._customer_message
+        return stub_customer_message(prompt)
 
     def draft_section_copy(self, *, prompt: SectionCopyPrompt) -> DraftedSectionCopy:
         self.section_calls.append(prompt)
@@ -689,6 +720,99 @@ def stub_talk_track(prompt: TalkTrackPrompt) -> DraftedTalkTrack:
     return DraftedTalkTrack(text=text, tool_called=True, model_id=STUB_MODEL_ID)
 
 
+_STUB_CUSTOMER_MESSAGE_CTA = {
+    "sms": "Reply here and we can find a time.",
+    "email": "Reply to this email and we can find a time.",
+}
+_STUB_CUSTOMER_MESSAGE_NOTE = {
+    "sms": "This is a stub text, written without a model.",
+    "email": "This is a stub email, written without a model.",
+}
+
+
+def _spoken_day(value: str) -> str:
+    """`2026-10-03` as `October 3, 2026`; a value that is no real day
+    (`2026-02-31`) as it is. `%B` is English: nothing here sets a locale."""
+    try:
+        day = date.fromisoformat(value)
+    except ValueError:
+        return value
+    return f"{day:%B} {day.day}, {day.year}"
+
+
+def _lower_first(text: str) -> str:
+    """`Front brake pads` as `front brake pads`; `ABS sensor` unchanged."""
+    return text[:1].lower() + text[1:] if text[1:2].islower() else text
+
+
+def stub_customer_message(prompt: CustomerMessagePrompt) -> DraftedCustomerMessage:
+    """A deterministic text or email built from the pack's facts alone, for
+    local runs: a greeting naming the customer and the location, the newest
+    declined job with its vehicle and its day (or the first vehicle on file,
+    or a plain check-in), one call to action (reply), and a line saying it is
+    a stub. A text drops the stub line first, then is cut at a word, to fit
+    its segment limit; an email's subject is "A note from" the location.
+
+    It writes no price, no urgency and no mileage, and every number and name
+    in it is a pack value, so the gateway's checker finds in a stub draft only
+    what came from the inputs. Same request, same draft;
+    `tests/fixtures/customer-message.*.json` record two, and a change here
+    means re-recording (`scripts/record_customer_message_stub_fixtures.py`).
+    """
+    request = prompt.request
+    sections = {s.section: s.facts for s in request.pack}
+
+    def first(section: str, field: str) -> str:
+        return next((_one_line(f.value) for f in sections.get(section, []) if f.field == field), "")
+
+    # The newest declined job: the section's first item, up to the next `declined_job`.
+    job: dict[str, str] = {}
+    for fact in sections.get("declined_work", []):
+        if fact.field == "declined_job" and job:
+            break
+        if fact.field == "declined_job" or job:
+            job.setdefault(fact.field, _one_line(fact.value))
+
+    name, shop = first("record", "name"), first("location", "name")
+    greeting = "Hi" + (f" {name}" if name else "") + (f", this is {shop}." if shop else ".")
+    vehicle = first("vehicles", "vehicle")
+    if "declined_job" in job:
+        work = _lower_first(job["declined_job"])
+        on = f" on {_spoken_day(job['declined_on'])}" if job.get("declined_on") else ""
+        about = (
+            f"Your {job['vehicle']} had {work} recommended{on}."
+            if job.get("vehicle")
+            else f"We recommended {work}{on}."
+        )
+    elif vehicle:
+        about = f"We have your {vehicle} on file."
+    else:
+        about = "We wanted to check in with you."
+    parts = [
+        greeting,
+        about,
+        _STUB_CUSTOMER_MESSAGE_CTA[request.channel],
+        _STUB_CUSTOMER_MESSAGE_NOTE[request.channel],
+    ]
+
+    if request.channel == "email":
+        return DraftedCustomerMessage(
+            subject=f"A note from {shop or 'your shop'}",
+            body="\n\n".join(parts),
+            tool_called=True,
+            model_id=STUB_MODEL_ID,
+        )
+    # Always set for a text: the request's validator requires it.
+    limit = sms_characters(request.segment_limit or 1)
+    body = " ".join(parts)
+    if len(body) > limit:
+        body = " ".join(parts[:-1])
+    if len(body) > limit:
+        # shortcut: counts characters, not GSM septets; the gateway's segment rule is the real count.
+        body = body[:limit].rsplit(" ", 1)[0]
+    return DraftedCustomerMessage(body=body, tool_called=True, model_id=STUB_MODEL_ID)
+
+
 #: The four section types, in READING order — which is also the order the tool
 #: advertises them in, because the sequence is a hint the model uses and
 #: alphabetising it would throw that away. `in` works on a tuple, so the
@@ -913,6 +1037,38 @@ _TALK_TRACK_TOOL: dict[str, Any] = {
 #: Effort for a talk track: a short spoken script, as rule-bound as an email.
 TALK_TRACK_EFFORT = "low"
 
+#: The customer-message envelope: a body, and an email's subject. A HINT, as
+#: for the other tools: `customer_message.handle` reads only these two keys,
+#: only as strings, reads the subject only for an email, and checks their shape.
+_CUSTOMER_MESSAGE_TOOL: dict[str, Any] = {
+    "name": CUSTOMER_MESSAGE_TOOL_NAME,
+    "description": (
+        "Emit the message. Call this exactly once; it is the only way the "
+        "message is delivered. Do not reply in prose instead; prose is discarded."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "subject": {
+                "type": "string",
+                "description": "An email's subject, one line of plain text. Leave it out for a text message.",
+            },
+            "body": {
+                "type": "string",
+                "description": (
+                    "Plain text, paragraphs separated by one blank line. No footer, "
+                    "unsubscribe line or postal address."
+                ),
+            },
+        },
+        "required": ["body"],
+        "additionalProperties": False,
+    },
+}
+
+#: Effort for a customer message: a short, rule-bound note, as an email is.
+CUSTOMER_MESSAGE_EFFORT = "low"
+
 #: Effort for a campaign email: a short, rule-bound note, not an essay.
 #: `output_config.effort` is accepted by the Mantle endpoint (measured on the
 #: sibling runtime); `output_config.format` is the part it refuses.
@@ -936,6 +1092,7 @@ class BedrockChatModel(ChatModel):
         max_tokens: int = 32000,
         campaign_email_max_tokens: int = 2000,
         talk_track_max_tokens: int = 1500,
+        customer_message_max_tokens: int = 1500,
     ) -> None:
         # Lazy: this module imports without the SDK present.
         from anthropic import AnthropicBedrockMantle
@@ -945,6 +1102,7 @@ class BedrockChatModel(ChatModel):
         self._max_tokens = max_tokens
         self._campaign_email_max_tokens = campaign_email_max_tokens
         self._talk_track_max_tokens = talk_track_max_tokens
+        self._customer_message_max_tokens = customer_message_max_tokens
 
     def generate(self, *, prompt: PromptComposition) -> GeneratedArticle:
         stable, volatile = prompt.split()
@@ -1007,6 +1165,31 @@ class BedrockChatModel(ChatModel):
             return DraftedCampaignEmail(tool_called=False, model_id=self._model_id, usage=usage)
         subject, body = data.get("subject"), data.get("body")
         return DraftedCampaignEmail(
+            subject=subject if isinstance(subject, str) else None,
+            body=body if isinstance(body, str) else None,
+            tool_called=True,
+            model_id=self._model_id,
+            usage=usage,
+        )
+
+    def draft_customer_message(self, *, prompt: CustomerMessagePrompt) -> DraftedCustomerMessage:
+        """One customer text or email through `_CUSTOMER_MESSAGE_TOOL`, on the
+        campaign-email path (`_emit_tool_call`): the rules as one cached system
+        block, the data in the user turn, unforced then one forced retry, not
+        streamed, low effort, its own budget. Nothing of the model's text is
+        logged."""
+        data, usage = self._emit_tool_call(
+            system_text=prompt.system,
+            user_text=prompt.user,
+            tool=_CUSTOMER_MESSAGE_TOOL,
+            effort=CUSTOMER_MESSAGE_EFFORT,
+            max_tokens=self._customer_message_max_tokens,
+            label="customer message",
+        )
+        if data is None:
+            return DraftedCustomerMessage(tool_called=False, model_id=self._model_id, usage=usage)
+        subject, body = data.get("subject"), data.get("body")
+        return DraftedCustomerMessage(
             subject=subject if isinstance(subject, str) else None,
             body=body if isinstance(body, str) else None,
             tool_called=True,
@@ -1481,6 +1664,7 @@ def get_chat_model(
     max_tokens: int,
     campaign_email_max_tokens: int = 2000,
     talk_track_max_tokens: int = 1500,
+    customer_message_max_tokens: int = 1500,
 ) -> ChatModel:
     """Build the production model. Called by the server entry."""
     return BedrockChatModel(
@@ -1489,4 +1673,5 @@ def get_chat_model(
         max_tokens=max_tokens,
         campaign_email_max_tokens=campaign_email_max_tokens,
         talk_track_max_tokens=talk_track_max_tokens,
+        customer_message_max_tokens=customer_message_max_tokens,
     )

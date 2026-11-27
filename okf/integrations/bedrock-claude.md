@@ -48,7 +48,8 @@ effort, in one call that is not streamed because it is far below the SDK's
 ten-minute guard. Its cached prefix is the rules alone, since the facts differ
 on every email. A [talk track](/lib/talk-track.md) takes the same path with its
 own budget, `HOWTO_GENERATION_TALK_TRACK_MAX_TOKENS` (1500 by default, 2000 at
-most).
+most), and so does a [customer message](/lib/customer-message.md),
+`HOWTO_GENERATION_CUSTOMER_MESSAGE_MAX_TOKENS` (1500 by default, 2000 at most).
 
 The stable prompt prefix — baseline instructions plus the org context — carries
 the cache marker. One shop typically gets several articles from different
