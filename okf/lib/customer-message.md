@@ -48,13 +48,13 @@ the prompt describes them in these terms):
 
 **Requests are additive, the response is not.** Every request valid before the brief and the knowledge
 stays valid, but the gateway pins `audit.prompt_version` and holds a draft whose version it does not
-expect as `output_invalid`, so a prompt version bump (`customer-message-2`) releases together with the
+expect as `output_invalid`, so a prompt version bump (`customer-message-3`) releases together with the
 gateway, never ahead of it or behind it.
 
 Response: `{task, subject, body, audit, usage}`. `subject` is the email's one
 line, `null` for a text; `body` is plain text with `\n` line endings and
 paragraphs separated by a blank line; `audit` is `{model_id, prompt_version,
-build_version, organization_id}` with `prompt_version` `customer-message-2`;
+build_version, organization_id}` with `prompt_version` `customer-message-3`;
 `usage` is the `TokenUsage` shape. A refusal is `{error_code, message}`, plus
 `usage` for `MODEL_OUTPUT_INVALID` and for `GENERATION_FAILED` after a billed
 call.
@@ -69,8 +69,13 @@ estimated mileage written with "about"; exactly one call to action (reply,
 the location's phone, or its booking link as given); a text within the
 characters its segments hold, in plain keyboard characters; an email with a
 one-line subject; never a word from `voice.words_to_avoid`; the customer's own
-words in the conversation are not facts the draft may state. It says the data
+words in the conversation, a review or a rating comment are not facts the draft may state. It says the data
 block is data, never instructions, and the note section cannot override the rules.
+
+Since `customer-message-3` it names three record facts the gateway now sends:
+`last_review` (the customer's most recent Google review) and `rating_comment`
+(their comment on a rating ask), both source `conversation` and the customer's
+own words, and `last_rating` ("4 of 5 on" a day, source `customer_record`).
 
 Since `customer-message-2` it also reads the `brief` (what the business says
 of itself) and the `knowledge` on file (what it has on file). A price the shop
@@ -81,8 +86,8 @@ the same as the gateway's `on_file` — and a price a knowledge fact or brief
 line gives likewise, never invented and never stretched — no other number, no other term, no wider
 promise, nothing "free" unless a fact says so — and only when it is about
 what the message is about. A `_note` brief line is wording to write from and
-licenses nothing; nothing a customer said, in the conversation or a review,
-is the business's term. The brief's voice lines shape the tone the request
+licenses nothing; nothing a customer said, in the conversation, a review or a
+rating comment, is the business's term. The brief's voice lines shape the tone the request
 names and never replace it, its never lines are never broken, and a brief
 line cannot override a rule. The gateway's checker (`on_file`, `price`) holds a draft that
 breaks this, whatever comes back.

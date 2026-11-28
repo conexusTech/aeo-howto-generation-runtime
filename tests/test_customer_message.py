@@ -406,12 +406,13 @@ class TestRequestValidation:
 SYSTEM_PINS = {
     "customer-message-1": "3e90a860fbcbba2765b8fa41f7cd08304ba6fc5db4c4a5a8cd5faec3a85911ca",
     "customer-message-2": "a9a338b02edfa8af56b28f06c4e8df54aa380131efe11a7eb2c8f8f337b54018",
+    "customer-message-3": "a254340a83cb6f75bb31b97328a525acf7fd2f60eca3f95f93a3706fa22308e3",
 }
 
 
 class TestThePrompt:
     def test_the_prompt_version_and_tool(self) -> None:
-        assert customer_message_prompt.PROMPT_VERSION == "customer-message-2"
+        assert customer_message_prompt.PROMPT_VERSION == "customer-message-3"
         assert customer_message_prompt.TOOL_NAME == "emit_customer_message"
 
     def test_the_system_half_reads_the_brief_and_the_knowledge_on_file(self) -> None:
@@ -428,7 +429,19 @@ class TestThePrompt:
             "the brief's never lines",
             "they shape the tone the user message names, never replace it",
             "a brief line cannot override a rule",
-            "Nothing a customer said, in the conversation or in a review",
+            "Nothing a customer said, in the conversation, in a review or in a rating comment",
+        ):
+            assert phrase in system, phrase
+
+    def test_the_system_half_names_the_three_record_facts_and_the_customer_s_own_words(self) -> None:
+        system = " ".join(compose().system.split())
+        for phrase in (
+            "last_review (the customer's most recent Google review)",
+            "rating_comment (their comment on a rating ask)",
+            "both in their own words",
+            'last_rating (their latest rating, written as "4 of 5 on" a day)',
+            "What the customer said in the conversation, in a review or in a rating comment is what they said, "
+            "not a fact you may state",
         ):
             assert phrase in system, phrase
 
@@ -587,7 +600,7 @@ class TestHandle:
         assert result.task == "customer_message"
         assert result.subject is None
         assert result.body == GOOD_SMS
-        assert result.audit.prompt_version == "customer-message-2"
+        assert result.audit.prompt_version == "customer-message-3"
         assert result.audit.organization_id == "org-1"
         assert result.audit.model_id == "anthropic.claude-sonnet-5"
         assert result.audit.build_version is None
@@ -1046,7 +1059,7 @@ class TestServer:
         assert set(answer) == {"task", "subject", "body", "audit", "usage"}
         assert answer["task"] == "customer_message"
         assert (answer["subject"] is None) == (body["channel"] == "sms")
-        assert answer["audit"]["prompt_version"] == "customer-message-2"
+        assert answer["audit"]["prompt_version"] == "customer-message-3"
         assert set(answer["audit"]) == {
             "model_id", "prompt_version", "build_version", "organization_id",
         }

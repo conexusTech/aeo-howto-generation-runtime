@@ -156,7 +156,7 @@ refused, a top-level `note` and a fact's `cite` included.
 
 Response: `task`, `subject` (one line for an email, null for a text), `body`
 (plain text, paragraphs separated by a blank line), `audit` (`model_id`,
-`prompt_version` `customer-message-2`, `build_version`, `organization_id`) and
+`prompt_version` `customer-message-3`, `build_version`, `organization_id`) and
 `usage`. The runtime checks shape only; every content rule is the gateway's.
 This runtime owns the contract, and the gateway mirrors
 `tests/fixtures/customer-message.*.json`. See [customer message](/lib/customer-message.md).

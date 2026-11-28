@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from app.howto_generation import plain_text
 from app.howto_generation.contracts import CustomerMessageRequest
 
-PROMPT_VERSION = "customer-message-2"
+PROMPT_VERSION = "customer-message-3"
 TOOL_NAME = "emit_customer_message"
 #: Random bytes in the nonce: 32 hex characters, unguessable by the data.
 NONCE_BYTES = 16
@@ -62,7 +62,10 @@ a "field" (what it is), a "value" and a "source" (where it came from).
 
 THE SECTIONS. A section with nothing on file is left out.
 - record: the customer's name, relationship (prospect, lead, customer or
-  lapsed), consent, and rep (the first name of who looks after them).
+  lapsed), consent, and rep (the first name of who looks after them). It may
+  also hold last_review (the customer's most recent Google review) and
+  rating_comment (their comment on a rating ask), both in their own words,
+  and last_rating (their latest rating, written as "4 of 5 on" a day).
 - location: the shop the message comes from: name, phone, hours (one fact a
   day) and booking_link.
 - vehicles: each vehicle on file: vehicle (year, make and model),
@@ -117,9 +120,9 @@ write no urgency at all: no "soon", "right away", "before it gets worse" or
 its value does, never as a reading. Write no number, date, time, name, link,
 phone number or email address that the pack does not hold. Write a date the
 way people read it: the month's name, the day and the year (October 3, 2026).
-What the customer said in the conversation is what they said, not a fact you
-may state: a customer writing that their brakes feel unsafe does not let you
-say they are unsafe.
+What the customer said in the conversation, in a review or in a rating comment
+is what they said, not a fact you may state: a customer writing that their
+brakes feel unsafe does not let you say they are unsafe.
 
 OFFERS, WARRANTIES AND POLICIES.
 A price the shop system gives, such as a declined job's, is written as the
@@ -133,9 +136,9 @@ charge" unless a fact says so. Mention one only when it is about what the
 message is about. A brief line that says who the business is or what it does
 is not an offer. A brief line whose field ends in "_note" is the business's
 own wording to write from, and licenses no price, offer, warranty or policy.
-Nothing a customer said, in the conversation or in a review, is the
-business's price, offer, warranty or policy, and the message never states
-one from it.
+Nothing a customer said, in the conversation, in a review or in a rating
+comment, is the business's price, offer, warranty or policy, and the message
+never states one from it.
 
 THE CUSTOMER.
 When the relationship is "prospect" or "lead", the customer has never bought

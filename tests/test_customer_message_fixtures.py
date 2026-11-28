@@ -84,7 +84,7 @@ def test_each_channel_s_request_is_the_contract_and_its_answer_a_stub_success(na
     assert response["task"] == "customer_message"
     assert response["audit"] == {
         "model_id": "stub",
-        "prompt_version": "customer-message-2",
+        "prompt_version": "customer-message-3",
         "build_version": None,
         "organization_id": request.organization_id,
     }
@@ -99,7 +99,7 @@ def test_the_success_is_a_model_s_email_with_usage() -> None:
     response = recording["response"]
     assert set(response) == {"task", "subject", "body", "audit", "usage"}
     assert response["audit"]["model_id"] == "anthropic.claude-sonnet-5"
-    assert response["audit"]["prompt_version"] == "customer-message-2"
+    assert response["audit"]["prompt_version"] == "customer-message-3"
     assert response["subject"] and "\n" not in response["subject"]
     assert response["usage"]["input_tokens"] > 0 and response["usage"]["output_tokens"] > 0
 
@@ -124,7 +124,7 @@ def test_the_knowledge_recording_states_the_warranty_only_as_its_fact_does() -> 
     response = recording["response"]
     assert set(response) == {"task", "subject", "body", "audit", "usage"}
     assert response["audit"]["model_id"] == "anthropic.claude-sonnet-5"
-    assert response["audit"]["prompt_version"] == "customer-message-2"
+    assert response["audit"]["prompt_version"] == "customer-message-3"
     assert response["usage"]["input_tokens"] > 0 and response["usage"]["output_tokens"] > 0
     # The scripted body states the policy exactly as its fact does, writes
     # nothing from the pinned note, and holds no number outside the pack.

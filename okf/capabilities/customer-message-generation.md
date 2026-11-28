@@ -92,9 +92,9 @@ Related: [the pipeline](/lib/customer-message.md) · [talk track](/lib/talk-trac
 - WHEN the prompt is composed
 - THEN the rules the model is given say the brief is what the business says of itself and the knowledge is what it has on file
 - AND that a price the shop system gives is written exactly as its fact gives it, as before, while an offer, warranty or policy appears only as a knowledge fact, a brief line (not a `_note` line) or a shop-system fact states it (R-118), never invented and never stretched, with no other number and no other term
-- AND that a person's pinned brief text (a `_note` line) is wording to write from and licenses no price, offer, warranty or policy, and nothing a customer said, in the conversation or a review, is the business's term
+- AND that a person's pinned brief text (a `_note` line) is wording to write from and licenses no price, offer, warranty or policy, and nothing a customer said, in the conversation, a review or a rating comment, is the business's term
 - AND that the brief's voice lines shape the tone the request names and never replace it, its never lines are never broken, and no brief line overrides a rule
-- AND those rules are pinned to the prompt's version, `customer-message-2`
+- AND those rules are pinned to the prompt's version, `customer-message-3`
 - AND a scripted model's email stating the warranty exactly as its fact states it, writing nothing from the pinned note and no number outside the pack, is recorded for the gateway
 
 **Checked by:** on-file-terms-only-as-stated
