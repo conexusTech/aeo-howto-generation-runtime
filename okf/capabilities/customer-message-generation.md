@@ -94,10 +94,21 @@ Related: [the pipeline](/lib/customer-message.md) · [talk track](/lib/talk-trac
 - AND that a price the shop system gives is written exactly as its fact gives it, as before, while an offer, warranty or policy appears only as a knowledge fact, a brief line (not a `_note` line) or a shop-system fact states it (R-118), never invented and never stretched, with no other number and no other term
 - AND that a person's pinned brief text (a `_note` line) is wording to write from and licenses no price, offer, warranty or policy, and nothing a customer said, in the conversation, a review or a rating comment, is the business's term
 - AND that the brief's voice lines shape the tone the request names and never replace it, its never lines are never broken, and no brief line overrides a rule
-- AND those rules are pinned to the prompt's version, `customer-message-3`
+- AND those rules are pinned to the prompt's version, `customer-message-4`
 - AND a scripted model's email stating the warranty exactly as its fact states it, writing nothing from the pinned note and no number outside the pack, is recorded for the gateway
 
 **Checked by:** on-file-terms-only-as-stated
+
+#### Scenario: A message greets the person it is written to and says who sends it
+
+- GIVEN a business customer's pack whose record carries a contact, the contact's role and the sender's first name
+- WHEN the prompt is composed
+- THEN the rules say to greet the contact by first name, never by the business's name, and otherwise to greet the record's name
+- AND to sign off with the sender's name, otherwise the location's name, and never to write "My name is" or any introduction without a name
+- AND to put a link on its own line after a short lead-in, never inside a sentence, with the store page or the booking link written exactly as given
+- AND the contact, its role and the sender reach the model only inside the data block, and the system half is the same with them as without them
+
+**Checked by:** customer-message-greets-and-signs-off
 
 #### Scenario: Tests never call a model
 
