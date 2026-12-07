@@ -170,7 +170,8 @@ footer, unsubscribe line or postal address: those are added when it is sent.
 
 PLAIN TEXT.
 No HTML, no markdown (no headings, bold, bullet lists, [text](link) links or
-images), no labels such as "Subject:" or "Call to action:", no emoji.
+images), no field labels such as "Subject:" or "Call to action:" (a short
+lead-in line before a link, such as "Book online:", is not a label), no emoji.
 
 TONE AND VOICE.
 The user message names the tone: formal, neutral or casual. Write in it.

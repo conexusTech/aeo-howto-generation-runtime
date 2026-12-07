@@ -407,7 +407,7 @@ SYSTEM_PINS = {
     "customer-message-1": "3e90a860fbcbba2765b8fa41f7cd08304ba6fc5db4c4a5a8cd5faec3a85911ca",
     "customer-message-2": "a9a338b02edfa8af56b28f06c4e8df54aa380131efe11a7eb2c8f8f337b54018",
     "customer-message-3": "a254340a83cb6f75bb31b97328a525acf7fd2f60eca3f95f93a3706fa22308e3",
-    "customer-message-4": "69b586a566172604da2a91a078367fb47b439d0b84ad02acdbff742c32e8fbd9",
+    "customer-message-4": "88bea1788650530aef394d82beb8a1aa95369f76f5a0bcbee29937a49b3c2bdf",
 }
 
 
@@ -464,6 +464,9 @@ class TestThePrompt:
             'Put a link on its own line, after a short lead-in line such as "Book online:". '
             "Never put a link inside a sentence.",
             "Write no number, date, time, name, link, phone number or email address that the pack does not hold.",
+            # the plain-text ban on labels must not read as banning the lead-in line
+            'no field labels such as "Subject:" or "Call to action:" (a short lead-in line before a link, '
+            'such as "Book online:", is not a label)',
         ):
             assert phrase in system, phrase
         assert "Greet the customer by the record's name when it is given, and say" not in system
