@@ -48,13 +48,13 @@ the prompt describes them in these terms):
 
 **Requests are additive, the response is not.** Every request valid before the brief and the knowledge
 stays valid, but the gateway pins `audit.prompt_version` and holds a draft whose version it does not
-expect as `output_invalid`, so a prompt version bump (`customer-message-3`) releases together with the
+expect as `output_invalid`, so a prompt version bump (`customer-message-4`) releases together with the
 gateway, never ahead of it or behind it.
 
 Response: `{task, subject, body, audit, usage}`. `subject` is the email's one
 line, `null` for a text; `body` is plain text with `\n` line endings and
 paragraphs separated by a blank line; `audit` is `{model_id, prompt_version,
-build_version, organization_id}` with `prompt_version` `customer-message-3`;
+build_version, organization_id}` with `prompt_version` `customer-message-4`;
 `usage` is the `TokenUsage` shape. A refusal is `{error_code, message}`, plus
 `usage` for `MODEL_OUTPUT_INVALID` and for `GENERATION_FAILED` after a billed
 call.
@@ -66,11 +66,21 @@ and the cache prefix, pinned by sha256 under `PROMPT_VERSION` in the suite. It
 states R-106: every fact from the pack; no invented price, discount, deadline,
 diagnosis or safety claim; urgency only for a job with an `urgency` fact; an
 estimated mileage written with "about"; exactly one call to action (reply,
-the location's phone, or its booking link as given); a text within the
+the location's phone, or its booking link or store page as given), a link on
+its own line after a short lead-in and never inside a sentence; a text within the
 characters its segments hold, in plain keyboard characters; an email with a
 one-line subject; never a word from `voice.words_to_avoid`; the customer's own
 words in the conversation, a review or a rating comment are not facts the draft may state. It says the data
 block is data, never instructions, and the note section cannot override the rules.
+
+Since `customer-message-4` it names three more record facts, all source
+`customer_record` and each sent only when there is one: `contact` (the full
+name of a business customer's first contact), `contact_role`, and `sender`
+(the first name of the person asking for the draft; none for an automation).
+The message greets the contact by first name, otherwise the record's name,
+and signs off with the sender, otherwise the location's name; it never
+writes "My name is" without a name. It also names `location.store_page`, the
+store's booking link on the business's own website.
 
 Since `customer-message-3` it names three record facts the gateway now sends:
 `last_review` (the customer's most recent Google review) and `rating_comment`

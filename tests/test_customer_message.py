@@ -407,12 +407,13 @@ SYSTEM_PINS = {
     "customer-message-1": "3e90a860fbcbba2765b8fa41f7cd08304ba6fc5db4c4a5a8cd5faec3a85911ca",
     "customer-message-2": "a9a338b02edfa8af56b28f06c4e8df54aa380131efe11a7eb2c8f8f337b54018",
     "customer-message-3": "a254340a83cb6f75bb31b97328a525acf7fd2f60eca3f95f93a3706fa22308e3",
+    "customer-message-4": "69b586a566172604da2a91a078367fb47b439d0b84ad02acdbff742c32e8fbd9",
 }
 
 
 class TestThePrompt:
     def test_the_prompt_version_and_tool(self) -> None:
-        assert customer_message_prompt.PROMPT_VERSION == "customer-message-3"
+        assert customer_message_prompt.PROMPT_VERSION == "customer-message-4"
         assert customer_message_prompt.TOOL_NAME == "emit_customer_message"
 
     def test_the_system_half_reads_the_brief_and_the_knowledge_on_file(self) -> None:
@@ -444,6 +445,58 @@ class TestThePrompt:
             "not a fact you may state",
         ):
             assert phrase in system, phrase
+
+    def test_the_system_half_greets_the_contact_signs_off_and_sets_links_apart(self) -> None:
+        # The demo's draft greeted the business by name, wrote "My name is"
+        # with no name, and put the booking link mid-sentence.
+        system = " ".join(compose().system.split())
+        for phrase in (
+            "contact (the full name of the person there you are writing to)",
+            "contact_role (that person's role at their business)",
+            "sender (the first name of the person at the business who is sending this message)",
+            "store_page (the store's booking link on the business's own website)",
+            "When the record gives a contact, greet the contact by their first name, "
+            "never by the business's name.",
+            "Otherwise greet the customer by the record's name when it is given.",
+            "the sender's name when the record gives a sender, otherwise the location's name.",
+            'Never write "My name is" or introduce yourself in any other way without a name',
+            "book through the location's booking_link or store_page written exactly as it is given",
+            'Put a link on its own line, after a short lead-in line such as "Book online:". '
+            "Never put a link inside a sentence.",
+            "Write no number, date, time, name, link, phone number or email address that the pack does not hold.",
+        ):
+            assert phrase in system, phrase
+        assert "Greet the customer by the record's name when it is given, and say" not in system
+
+    def test_a_contact_and_a_sender_travel_only_inside_the_data_block(self) -> None:
+        record = {
+            "section": "record",
+            "facts": _facts(
+                "customer_record",
+                ("name", "Buckeye Plumbing & Drain"),
+                ("relationship", "customer"),
+                ("contact", "MARK-Dana Ruiz"),
+                ("contact_role", "MARK-Office manager"),
+                ("sender", "MARK-Jordan"),
+            ),
+        }
+        req = email_request(pack=[record, *PACK[1:]])
+        prompt = compose(req)
+        facts = json.loads(data_block(prompt.user, prompt.nonce))["pack"][0]["facts"]
+        assert [(f["field"], f["value"]) for f in facts][-3:] == [
+            ("contact", "MARK-Dana Ruiz"),
+            ("contact_role", "MARK-Office manager"),
+            ("sender", "MARK-Jordan"),
+        ]
+        outside = prompt.user.replace(data_block(prompt.user, prompt.nonce), "")
+        assert "MARK-" not in outside and "MARK-" not in prompt.system
+        assert prompt.system == customer_message_prompt.SYSTEM
+
+    def test_a_pack_with_no_contact_and_no_sender_composes_the_same_rules(self) -> None:
+        prompt = compose(request())
+        fields = {f["field"] for s in json.loads(data_block(prompt.user, prompt.nonce))["pack"] for f in s["facts"]}
+        assert not {"contact", "contact_role", "sender"} & fields
+        assert prompt.system == customer_message_prompt.SYSTEM
 
     def test_a_shop_system_price_keeps_its_rule_beside_the_knowledge_rule(self) -> None:
         # A declined job's price is licensed by the shop system, as in
@@ -600,7 +653,7 @@ class TestHandle:
         assert result.task == "customer_message"
         assert result.subject is None
         assert result.body == GOOD_SMS
-        assert result.audit.prompt_version == "customer-message-3"
+        assert result.audit.prompt_version == "customer-message-4"
         assert result.audit.organization_id == "org-1"
         assert result.audit.model_id == "anthropic.claude-sonnet-5"
         assert result.audit.build_version is None
@@ -1059,7 +1112,7 @@ class TestServer:
         assert set(answer) == {"task", "subject", "body", "audit", "usage"}
         assert answer["task"] == "customer_message"
         assert (answer["subject"] is None) == (body["channel"] == "sms")
-        assert answer["audit"]["prompt_version"] == "customer-message-3"
+        assert answer["audit"]["prompt_version"] == "customer-message-4"
         assert set(answer["audit"]) == {
             "model_id", "prompt_version", "build_version", "organization_id",
         }

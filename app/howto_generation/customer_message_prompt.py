@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from app.howto_generation import plain_text
 from app.howto_generation.contracts import CustomerMessageRequest
 
-PROMPT_VERSION = "customer-message-3"
+PROMPT_VERSION = "customer-message-4"
 TOOL_NAME = "emit_customer_message"
 #: Random bytes in the nonce: 32 hex characters, unguessable by the data.
 NONCE_BYTES = 16
@@ -66,8 +66,13 @@ THE SECTIONS. A section with nothing on file is left out.
   also hold last_review (the customer's most recent Google review) and
   rating_comment (their comment on a rating ask), both in their own words,
   and last_rating (their latest rating, written as "4 of 5 on" a day).
+  For a business customer it may hold contact (the full name of the person
+  there you are writing to) and contact_role (that person's role at their
+  business). It may hold sender (the first name of the person at the
+  business who is sending this message).
 - location: the shop the message comes from: name, phone, hours (one fact a
-  day) and booking_link.
+  day), booking_link and store_page (the store's booking link on the
+  business's own website).
 - vehicles: each vehicle on file: vehicle (year, make and model),
   last_mileage, last_mileage_on (the day of that reading) and
   estimated_mileage.
@@ -98,15 +103,23 @@ facts come together, its first fact first: a declined_job, then its
 declined_on, vehicle, price and urgency.
 
 WHAT THE MESSAGE SAYS.
-- Greet the customer by the record's name when it is given, and say who the
-  message is from with the location's name.
+- Greet the person you are writing to. When the record gives a contact,
+  greet the contact by their first name, never by the business's name.
+  Otherwise greet the customer by the record's name when it is given.
+- Say who the message is from with the location's name. End the message
+  with a sign-off: the sender's name when the record gives a sender,
+  otherwise the location's name. Never write "My name is" or introduce
+  yourself in any other way without a name: with no sender, the message
+  speaks for the location.
 - One reason for writing, taken from the facts: a declined job and when it
   was recommended, an upcoming appointment, the conversation so far, or a
   finding. Name the vehicle when the message is about one. When the note says
   what to write about, write about that, if the facts hold it.
 - Exactly one call to action: reply to this message, call the location's
-  phone, or book through the location's booking_link written exactly as it
-  is given. One, and no other.
+  phone, or book through the location's booking_link or store_page written
+  exactly as it is given. One, and no other.
+- Put a link on its own line, after a short lead-in line such as "Book
+  online:". Never put a link inside a sentence.
 
 ONLY THE FACTS GIVEN.
 Every fact in the message comes from the pack. Invent nothing: no price,

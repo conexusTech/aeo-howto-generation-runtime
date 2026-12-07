@@ -58,14 +58,16 @@ REQUEST_OF = {
 MODEL_ID = "anthropic.claude-sonnet-5"
 
 #: An email as a real model might write one for the email request: the pack's
-#: facts only, one call to action. Hand-written, never a model's output.
+#: facts only, one call to action, its link on its own line after a lead-in,
+#: signed with the location's name (the request has no sender). Hand-written,
+#: never a model's output.
 SCRIPTED_SUBJECT = "Your 2019 Honda Civic"
 SCRIPTED_BODY = (
     "Dear Dana Ruiz,\n\n"
     "When your 2019 Honda Civic was with us on October 3, 2026, we recommended "
     "front brake pads, and that work is still open. We are open on Saturday "
     "mornings if that suits you better.\n\n"
-    "You can book a time here: https://book.example.com/store-101\n\n"
+    "Book online:\nhttps://book.example.com/store-101\n\n"
     "Store 101"
 )
 #: What the scripted answer reports it spent: one call, part of it cached.
@@ -88,7 +90,7 @@ KNOWLEDGE_BODY = (
     "Hi Dana,\n\n"
     "When your 2019 Honda Civic was with us on October 3, 2026, we recommended "
     f"front brake pads, and that work is still open. {SCRIPTED_WARRANTY}\n\n"
-    "You can book a time here: https://book.example.com/store-101\n\n"
+    "Book online:\nhttps://book.example.com/store-101\n\n"
     "Store 101"
 )
 KNOWLEDGE_USAGE = {"input_tokens": 2655, "output_tokens": 172, "cache_read_tokens": 1985, "cache_write_tokens": 0}
