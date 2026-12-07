@@ -1123,8 +1123,9 @@ _CUSTOMER_MESSAGE_TOOL: dict[str, Any] = {
             "body": {
                 "type": "string",
                 "description": (
-                    "Plain text, paragraphs separated by one blank line. No footer, "
-                    "unsubscribe line or postal address."
+                    "Plain text, paragraphs separated by one blank line, ending with "
+                    "the sign-off on its own last line. No footer, unsubscribe line "
+                    "or postal address."
                 ),
             },
         },

@@ -647,6 +647,8 @@ class TestTheTool:
         schema = tool["input_schema"]
         assert set(schema["properties"]) == {"subject", "body"}
         assert schema["required"] == ["body"]
+        # the demo re-check: with the schema silent on it, two drafts ended on the call to action
+        assert "ending with the sign-off on its own last line" in schema["properties"]["body"]["description"]
 
 
 # --- handle, with a fake model --------------------------------------------------
