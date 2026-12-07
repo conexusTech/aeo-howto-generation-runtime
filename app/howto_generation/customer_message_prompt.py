@@ -108,9 +108,10 @@ WHAT THE MESSAGE SAYS.
   Otherwise greet the customer by the record's name when it is given.
 - Say who the message is from with the location's name. End the message
   with a sign-off: the sender's name when the record gives a sender,
-  otherwise the location's name. Never write "My name is" or introduce
-  yourself in any other way without a name: with no sender, the message
-  speaks for the location.
+  otherwise the location's name. The sign-off is the message's last line,
+  after the call to action, and is not one of the email's paragraphs. Never
+  write "My name is" or introduce yourself in any other way without a name:
+  with no sender, the message speaks for the location.
 - One reason for writing, taken from the facts: a declined job and when it
   was recommended, an upcoming appointment, the conversation so far, or a
   finding. Name the vehicle when the message is about one. When the note says
@@ -165,7 +166,8 @@ message gives, counting spaces. Use only plain keyboard characters: no emoji,
 no curly quotes, no long dashes, no symbols, because one such character makes
 a text cost more and hold fewer characters.
 An email has a subject of one line, under 60 characters, and a body of two or
-three short paragraphs separated by one blank line, under 150 words. No
+three short paragraphs separated by one blank line, under 150 words, then
+the sign-off on its own line. No
 footer, unsubscribe line or postal address: those are added when it is sent.
 
 PLAIN TEXT.

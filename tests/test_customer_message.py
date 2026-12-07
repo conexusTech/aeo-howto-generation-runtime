@@ -407,7 +407,7 @@ SYSTEM_PINS = {
     "customer-message-1": "3e90a860fbcbba2765b8fa41f7cd08304ba6fc5db4c4a5a8cd5faec3a85911ca",
     "customer-message-2": "a9a338b02edfa8af56b28f06c4e8df54aa380131efe11a7eb2c8f8f337b54018",
     "customer-message-3": "a254340a83cb6f75bb31b97328a525acf7fd2f60eca3f95f93a3706fa22308e3",
-    "customer-message-4": "88bea1788650530aef394d82beb8a1aa95369f76f5a0bcbee29937a49b3c2bdf",
+    "customer-message-4": "ca0651e9ad174875bdce2bf710ce963ae595c565521681fc64a8e39c7587ead6",
 }
 
 
@@ -459,6 +459,9 @@ class TestThePrompt:
             "never by the business's name.",
             "Otherwise greet the customer by the record's name when it is given.",
             "the sender's name when the record gives a sender, otherwise the location's name.",
+            # the demo's re-check: the model ended on the call to action and wrote no sign-off
+            "The sign-off is the message's last line, after the call to action, and is not one of the "
+            "email's paragraphs.",
             'Never write "My name is" or introduce yourself in any other way without a name',
             "book through the location's booking_link or store_page written exactly as it is given",
             'Put a link on its own line, after a short lead-in line such as "Book online:". '

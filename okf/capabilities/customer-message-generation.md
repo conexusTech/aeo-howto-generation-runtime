@@ -104,7 +104,7 @@ Related: [the pipeline](/lib/customer-message.md) · [talk track](/lib/talk-trac
 - GIVEN a business customer's pack whose record carries a contact, the contact's role and the sender's first name
 - WHEN the prompt is composed
 - THEN the rules say to greet the contact by first name, never by the business's name, and otherwise to greet the record's name
-- AND to sign off with the sender's name, otherwise the location's name, and never to write "My name is" or any introduction without a name
+- AND to sign off with the sender's name, otherwise the location's name, as the message's last line after the call to action and outside the email's paragraph count, and never to write "My name is" or any introduction without a name
 - AND to put a link on its own line after a short lead-in, never inside a sentence, with the store page or the booking link written exactly as given
 - AND the contact, its role and the sender reach the model only inside the data block, and the system half is the same with them as without them
 
