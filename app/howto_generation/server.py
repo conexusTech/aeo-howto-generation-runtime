@@ -25,6 +25,7 @@ from app.howto_generation import model as model_module
 from app.howto_generation import (
     campaign_email,
     customer_message,
+    design,
     review_reply,
     runtime,
     section_copy,
@@ -33,6 +34,7 @@ from app.howto_generation import (
 from app.howto_generation.contracts import (
     CampaignEmailRequest,
     CustomerMessageRequest,
+    DesignRequest,
     ErrorResponse,
     GenerationRequest,
     ReviewReplyRequest,
@@ -67,8 +69,8 @@ def get_chat_model() -> ChatModel:
             # and approving it.
             logger.warning(
                 "HOWTO_GENERATION_USE_STUB_MODEL is ON — articles, section "
-                "copy, campaign emails, talk tracks, customer messages and review "
-                "replies are CANNED, "
+                "copy, campaign emails, talk tracks, customer messages, review "
+                "replies and designs are CANNED, "
                 "no model is being called. This must never be set outside a "
                 "local run."
             )
@@ -135,7 +137,8 @@ async def invocations(
     one site section's copy, or (`task: "campaign_email"`) draft one campaign
     email, or (`task: "talk_track"`) draft one rep's talk track, or
     (`task: "customer_message"`) draft one text or email to a customer, or
-    (`task: "review_reply"`) draft one public reply to a Google review.
+    (`task: "review_reply"`) draft one public reply to a Google review, or
+    (`task: "design"`) draft the designs one ask for a site needs.
 
     🔴 **Every outcome is HTTP 200 with a typed body.** AgentCore reports a
     non-2xx as an invocation failure and the body is frequently discarded on the
@@ -156,7 +159,7 @@ async def invocations(
         if task not in _TASKS:
             raise ValueError(
                 "task must be 'article', 'section_copy', 'campaign_email', "
-                f"'talk_track', 'customer_message' or 'review_reply', got {task!r}"
+                f"'talk_track', 'customer_message', 'review_reply' or 'design', got {task!r}"
             )
         parsed: (
             GenerationRequest
@@ -165,6 +168,7 @@ async def invocations(
             | TalkTrackRequest
             | CustomerMessageRequest
             | ReviewReplyRequest
+            | DesignRequest
         )
         if task == "section_copy":
             parsed = SectionCopyRequest.model_validate(payload)
@@ -176,6 +180,8 @@ async def invocations(
             parsed = CustomerMessageRequest.model_validate(payload)
         elif task == "review_reply":
             parsed = ReviewReplyRequest.model_validate(payload)
+        elif task == "design":
+            parsed = DesignRequest.model_validate(payload)
         else:
             parsed = GenerationRequest.model_validate(payload)
     except ValidationError as exc:
@@ -224,6 +230,8 @@ async def invocations(
             result = await run_in_threadpool(
                 review_reply.handle, parsed, model=model, settings=settings
             )
+        elif isinstance(parsed, DesignRequest):
+            result = await run_in_threadpool(design.handle, parsed, model=model, settings=settings)
         else:
             result = await run_in_threadpool(
                 runtime.handle, parsed, model=model, settings=settings

@@ -36,6 +36,8 @@ from app.howto_generation.contracts import (
     SectionTemplateField,
     TokenUsage,
 )
+from app.howto_generation.design_prompt import TOOL_NAME as DESIGN_TOOL_NAME
+from app.howto_generation.design_prompt import DesignPrompt
 from app.howto_generation.customer_message_prompt import TOOL_NAME as CUSTOMER_MESSAGE_TOOL_NAME
 from app.howto_generation.customer_message_prompt import CustomerMessagePrompt, sms_characters
 from app.howto_generation.prompt import PromptComposition
@@ -158,6 +160,21 @@ class DraftedReviewReply(BaseModel):
     usage: TokenUsage | None = None
 
 
+class DraftedDesign(BaseModel):
+    """The designs as the model produced them, before the shape and scope
+    checks. `parts` and `notes` are the tool's raw values: nothing in them is
+    trusted, `design.shape` allowlists and validates every part, and none of
+    their text is ever logged."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    parts: Any = None
+    notes: Any = None
+    tool_called: bool = False
+    model_id: str | None = None
+    usage: TokenUsage | None = None
+
+
 class ChatModel(ABC):
     """Injectable model. Synchronous, matching the deterministic pipeline; the
     server dispatches it off the event loop."""
@@ -191,6 +208,11 @@ class ChatModel(ABC):
         `draft_section_copy`: a double without it answers `GENERATION_FAILED`."""
         raise NotImplementedError(f"{type(self).__name__} does not draft review replies")
 
+    def draft_design(self, *, prompt: DesignPrompt) -> DraftedDesign:
+        """Draft the designs one ask needs. Not abstract, for the same reason
+        as `draft_section_copy`: a double without it answers `GENERATION_FAILED`."""
+        raise NotImplementedError(f"{type(self).__name__} does not draft designs")
+
 
 class FakeChatModel(ChatModel):
     """Test double. Returns a scripted article, or a deterministic default."""
@@ -203,8 +225,10 @@ class FakeChatModel(ChatModel):
         talk_track: DraftedTalkTrack | None = None,
         customer_message: DraftedCustomerMessage | None = None,
         review_reply: DraftedReviewReply | None = None,
+        design: DraftedDesign | None = None,
     ) -> None:
         self._article = article
+        self._design = design
         self._section_copy = section_copy
         self._campaign_email = campaign_email
         self._talk_track = talk_track
@@ -218,6 +242,13 @@ class FakeChatModel(ChatModel):
         self.talk_track_calls: list[TalkTrackPrompt] = []
         self.customer_message_calls: list[CustomerMessagePrompt] = []
         self.review_reply_calls: list[ReviewReplyPrompt] = []
+        self.design_calls: list[DesignPrompt] = []
+
+    def draft_design(self, *, prompt: DesignPrompt) -> DraftedDesign:
+        self.design_calls.append(prompt)
+        if self._design is not None:
+            return self._design
+        raise NotImplementedError("the design stub arrives in step 4")
 
     def draft_review_reply(self, *, prompt: ReviewReplyPrompt) -> DraftedReviewReply:
         self.review_reply_calls.append(prompt)
