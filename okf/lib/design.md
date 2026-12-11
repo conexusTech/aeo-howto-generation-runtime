@@ -57,7 +57,14 @@ lines of model text, each at most 1,000 characters, cut rather than refused.
 `parts` is empty only for a **decline**, an ask the rules make impossible (new
 pages, forms, outside services), with why in `notes`. `audit` is
 `{model_id, prompt_version, build_version, organization_id}`, `prompt_version`
-`design-2`.
+`design-3`.
+
+**New sections go page by page** (design-3), and the contract states both
+halves: an answer holding any new section for a page holds every new section
+that page should end with (the waiting ones kept, changed or not, and any
+added; a waiting one left out is dropped), and a page the answer holds none
+for keeps its waiting new sections. The gateway lays a revision's answer over
+the waiting draft that way, page by page.
 
 ## The prompt
 
@@ -70,7 +77,8 @@ predefined section marks only its type's fields, every required one, and keeps
 its records slot and marks every enhancer its template mounts (one left out is
 refused); a field keeps its kind; colours and type from
 the theme; picked media only by its id; decline what the rules make impossible;
-when revising, change only what the ask says and fix every reason. The gateway
+when revising, change only what the ask says, fix every reason, and give a
+page's new sections whole or not at all. The gateway
 runs the check; the model cannot run tools or a preview.
 
 **It writes no copy.** Content stays in fields. In a Custom code design, a text
@@ -114,6 +122,8 @@ design per part: the layout's slots, the header's menu, the footer's forms slot
 and required fields, every field of a section with its records slot and
 enhancers (a date field as a `<time>`, an icon as a `<span>`), or a new Custom
 code section; the header's menu sits inside its required `header` enhancer.
+A page it adds a new section to gets the waiting draft's new sections there
+back first, as they are, so it keeps the page-by-page rule.
 Every stub draft passed the gateway's check when run by hand (2026-12-12, after
 the date and icon kinds and the required enhancers: all 50 drafts, one per
 template of set 2.3.0, the header, the footer, the layout and the Custom code

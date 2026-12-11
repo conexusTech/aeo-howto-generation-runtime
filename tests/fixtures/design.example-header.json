@@ -288,7 +288,7 @@
     ],
     "audit": {
       "model_id": "stub",
-      "prompt_version": "design-2",
+      "prompt_version": "design-3",
       "build_version": null,
       "organization_id": "org-1"
     },

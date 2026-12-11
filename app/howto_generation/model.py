@@ -1062,6 +1062,10 @@ def stub_design(prompt: DesignPrompt) -> DraftedDesign:
     example. Same request, same draft; `tests/fixtures/design.*.json` record
     three, and a change here means re-recording
     (`scripts/record_design_stub_fixtures.py`).
+
+    It keeps the contract's page-by-page rule (`design_prompt`, design-3): a
+    page it adds a new section to gets the waiting draft's new sections there
+    back first, as they are, so none is dropped.
     """
     request = prompt.request
     asked = _design_words(request.ask)
@@ -1090,7 +1094,13 @@ def stub_design(prompt: DesignPrompt) -> DraftedDesign:
         new = {"page_id": page.id, "position": len(page.sections), "name": "New section"}
         parts = [{"part": "section", "new_section": new, "html": markup, "css": css,
                   "description": "A minimal Custom code section from the stub."}]
-    return DraftedDesign(parts=parts, notes=[_STUB_DESIGN_NOTE], tool_called=True, model_id=STUB_MODEL_ID)
+    added_to = {p["new_section"]["page_id"] for p in parts if "new_section" in p}
+    kept = [
+        w.model_dump(mode="json")
+        for w in request.waiting
+        if w.new_section is not None and w.new_section.page_id in added_to
+    ]
+    return DraftedDesign(parts=kept + parts, notes=[_STUB_DESIGN_NOTE], tool_called=True, model_id=STUB_MODEL_ID)
 
 
 #: The four section types, in READING order — which is also the order the tool

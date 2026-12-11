@@ -79,12 +79,13 @@ def sentinel_request() -> Any:
 SYSTEM_PINS = {
     "design-1": "5e117415721fa5a8fd25fa0dc1fef83e0adc795a1332d41824a10d2851d00928",
     "design-2": "e3a16ab548ab30943fbcab991bd93669e836bc64b3d4128b6691fd2fc66b0557",
+    "design-3": "33a4c1182fe25ca1a8d24b2f6d34e0526192a811d3a59724f11bb336787f067b",
 }
 
 
 class TestThePrompt:
     def test_the_prompt_version_and_tool(self) -> None:
-        assert design_prompt.PROMPT_VERSION == "design-2"
+        assert design_prompt.PROMPT_VERSION == "design-3"
         assert design_prompt.TOOL_NAME == "emit_designs"
 
     def test_the_system_text_is_pinned_to_its_version(self) -> None:
@@ -163,6 +164,15 @@ class TestThePrompt:
         system = " ".join(design_prompt.SYSTEM.split())
         assert 'a new section in waiting is named "new:" and its index in waiting' in system
 
+    def test_the_rules_say_an_answer_with_new_sections_for_a_page_holds_every_one_it_ends_with(self) -> None:
+        system = " ".join(design_prompt.SYSTEM.split())
+        assert (
+            "When your answer holds any new section for a page, it holds every new section that page should "
+            "end with" in system
+        )
+        assert "a waiting new section on that page you leave out is dropped" in system
+        assert "A page your answer holds no new section for keeps its waiting new sections as they are." in system
+
     def test_a_redraft_says_so_and_carries_the_waiting_draft_and_reasons(self) -> None:
         reason = {"part": HERO_ID, "file": "index.html", "line": 2, "rule": "written-link", "message": "An href."}
         prompt = design_prompt.compose(
@@ -188,7 +198,7 @@ class TestAnAnswer:
         assert result.parts[2].new_section is not None and result.parts[2].new_section.page_id == ABOUT
         assert result.notes == ["One note."]
         assert result.usage == USAGE
-        assert (result.audit.model_id, result.audit.prompt_version) == ("m-1", "design-2")
+        assert (result.audit.model_id, result.audit.prompt_version) == ("m-1", "design-3")
         assert result.audit.organization_id == "org-1"
 
     def test_a_key_a_part_does_not_have_is_dropped_and_an_empty_script_is_none(self) -> None:

@@ -34,7 +34,7 @@ from dataclasses import dataclass
 from app.howto_generation import plain_text
 from app.howto_generation.contracts import DesignExample, DesignRequest
 
-PROMPT_VERSION = "design-2"
+PROMPT_VERSION = "design-3"
 TOOL_NAME = "emit_designs"
 #: Random bytes in the nonce: 32 hex characters, unguessable by the data.
 NONCE_BYTES = 16
@@ -131,6 +131,11 @@ the ask says. When previous is present, fix every reason it names, and
 change nothing else in those parts. A reason names a part as its part and
 section_id do; a new section in waiting is named "new:" and its index in
 waiting (new:0 is the first part of waiting).
+New sections go page by page. When your answer holds any new section for a
+page, it holds every new section that page should end with: the waiting
+ones you keep, changed or not, and any you add; a waiting new section on
+that page you leave out is dropped. A page your answer holds no new section
+for keeps its waiting new sections as they are.
 
 OUTPUT.
 Call the emit_designs tool exactly once, with every part you drafted (none

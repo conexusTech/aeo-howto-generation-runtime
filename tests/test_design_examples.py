@@ -30,6 +30,7 @@ from app.howto_generation import model as model_module
 from app.howto_generation.contracts import DesignResponse, ErrorResponse
 from app.howto_generation.model import FakeChatModel, ModelCallFailed, stub_design
 from tests.test_design_contract import (
+    ABOUT,
     EXAMPLE_TARGETS,
     HERO_ID,
     HOME,
@@ -253,6 +254,33 @@ class TestRevising:
         prompt = model.design_calls[0]
         inside = prompt.user.split(f"<data-{prompt.nonce}>")[1].split(f"</data-{prompt.nonce}>")[0]
         assert json.loads(inside)["waiting"][0]["html"] == "<div>WAITING-SENTINEL</div>"
+
+    @staticmethod
+    def _new(page: str, position: int, name: str) -> dict[str, Any]:
+        return {
+            "part": "section",
+            "new_section": {"page_id": page, "position": position, "name": name},
+            "html": '<div><p data-mw-field="title" data-mw-kind="text"></p></div>',
+            "css": "",
+            "description": f"The waiting {name}.",
+        }
+
+    @pytest.mark.parametrize("ask", [asked("history-timeline"), "Make it calmer."])
+    def test_an_answer_with_a_new_section_on_a_page_holds_every_waiting_one_there(self, ask: str) -> None:
+        # The contract: a page the answer adds to keeps only what the answer
+        # holds, so the stub hands back the waiting new sections on it; the
+        # about page, which it adds nothing to, keeps its own at the gateway.
+        waiting = [self._new(HOME, 1, "Our history"), self._new(ABOUT, 0, "Our values"), self._new(HOME, 2, "Our team")]
+        result = drafted(ask=ask, parts=[], waiting=waiting)
+        on = [(p.new_section.page_id, p.new_section.name) for p in result.parts if p.new_section is not None]
+        assert on[:2] == [(HOME, "Our history"), (HOME, "Our team")]
+        assert len(on) == 3 and on[2][0] == HOME and on[2][1] not in ("Our history", "Our team")
+        assert result.parts[0].html == waiting[0]["html"]
+
+    def test_an_answer_with_no_new_section_leaves_every_waiting_one_out(self) -> None:
+        waiting = [self._new(HOME, 1, "Our history")]
+        result = drafted(ask="Make it calmer.", parts=[hero_part()], waiting=waiting)
+        assert [p.new_section for p in result.parts] == [None]
 
 
 # --- the Bedrock path, with a fake client ---------------------------------------------
