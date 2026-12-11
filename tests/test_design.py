@@ -16,7 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
-from app.howto_generation import design, design_prompt
+from app.howto_generation import design, design_prompt, server
 from app.howto_generation.contracts import DesignResponse, ErrorResponse, TokenUsage
 from app.howto_generation.model import DraftedDesign, FakeChatModel, ModelCallFailed
 from app.howto_generation.server import app, get_chat_model
@@ -281,3 +281,18 @@ class TestTheServer:
         result = self._post(model, payload(ask="a" * 4001))
         assert result["error_code"] == "INVALID_REQUEST"
         assert model.design_calls == []
+
+    def test_the_stub_flag_serves_a_design_over_http(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # The local run: `HOWTO_GENERATION_USE_STUB_MODEL` on, no model, the
+        # whole site in scope, asked as the layout example asks.
+        monkeypatch.setattr(server, "get_settings", lambda: Settings(HOWTO_GENERATION_USE_STUB_MODEL=True))
+        monkeypatch.setattr(server, "_model_singleton", None)
+        app.dependency_overrides.clear()
+        ask = "Put our menu down the left side of the screen, our name and phone number under it."
+        with TestClient(app) as client:
+            body = client.post("/invocations", json=payload(ask=ask)).json()
+        assert body["task"] == "design"
+        assert body["audit"]["model_id"] == "stub"
+        assert [p["part"] for p in body["parts"]] == ["layout"]
+        assert 'data-mw-slot="sections"' in body["parts"][0]["html"]
+
