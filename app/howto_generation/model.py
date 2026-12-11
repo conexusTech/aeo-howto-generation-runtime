@@ -14,6 +14,7 @@ get exercised.
 
 from __future__ import annotations
 
+import html
 import json
 import logging
 import re
@@ -31,6 +32,10 @@ if TYPE_CHECKING:
 from app.howto_generation.campaign_prompt import TOOL_NAME as CAMPAIGN_EMAIL_TOOL_NAME
 from app.howto_generation.campaign_prompt import CampaignEmailPrompt
 from app.howto_generation.contracts import (
+    DesignExample,
+    DesignField,
+    DesignPart,
+    DesignRequest,
     Section,
     SectionItemField,
     SectionTemplateField,
@@ -99,9 +104,10 @@ class DraftedCampaignEmail(BaseModel):
 
 
 class ModelCallFailed(Exception):
-    """A model call raised after an earlier call for the same request had
-    already been billed: today, the forced retry of a short emit-tool call
-    whose unforced call answered in prose.
+    """A model call failed after an earlier call for the same request had
+    already been billed: the forced retry of an emit-tool call whose unforced
+    call answered in prose raised, or (`_stream_tool_call`) no call ever
+    called the tool.
 
     `usage` is what the billed calls spent, so the task can answer
     `GENERATION_FAILED` carrying it and the gateway settles tokens that were
@@ -248,7 +254,7 @@ class FakeChatModel(ChatModel):
         self.design_calls.append(prompt)
         if self._design is not None:
             return self._design
-        raise NotImplementedError("the design stub arrives in step 4")
+        return stub_design(prompt)
 
     def draft_review_reply(self, *, prompt: ReviewReplyPrompt) -> DraftedReviewReply:
         self.review_reply_calls.append(prompt)
@@ -911,6 +917,171 @@ def stub_review_reply(prompt: ReviewReplyPrompt) -> DraftedReviewReply:
     return DraftedReviewReply(body=" ".join(parts), tool_called=True, model_id=STUB_MODEL_ID)
 
 
+# --- the design stub ------------------------------------------------------------
+
+_STUB_DESIGN_NOTE = "This is a stub design, written without a model."
+#: Shared words an ask needs with a worked example's title and ask to be
+#: drafted as that example.
+_STUB_DESIGN_MIN_MATCH = 2
+_STUB_DESIGN_STOP_WORDS = frozenset(
+    {"with", "that", "this", "than", "them", "they", "their", "there", "then", "from", "into", "onto",
+     "over", "under", "about", "make", "made", "want", "more", "most", "some", "each", "like", "have",
+     "give", "keep", "show", "people", "page", "site", "section", "please", "really", "other", "side",
+     "asked"}
+)
+
+
+def _design_words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z]+", text.lower()) if len(w) >= 4 and w not in _STUB_DESIGN_STOP_WORDS}
+
+
+def _example_title(example: DesignExample) -> str:
+    first = next((line for line in example.about.splitlines() if line.startswith("# ")), "")
+    return first[2:].strip() or example.name
+
+
+def _example_asked(example: DesignExample) -> str:
+    """The example's title and the paragraph its `**Asked:**` line opens."""
+    at = example.about.find("**Asked:**")
+    asked = example.about[at:].split("\n\n", 1)[0] if at >= 0 else ""
+    return f"{_example_title(example)} {asked}"
+
+
+def _rekeyed(example: DesignExample, request: DesignRequest) -> dict[str, Any] | None:
+    """Where `example` lands in this request: the part in scope of its kind,
+    a section in scope of its type, or (Custom code) a new section at the end
+    of the first page; None when it lands nowhere."""
+    for part in request.parts:
+        if part.part == example.part and part.template == example.template:
+            return {"part": part.part, "section_id": part.section_id}
+    if example.template == "custom_code" and request.pages:
+        page = request.pages[0]
+        new = {"page_id": page.id, "position": len(page.sections), "name": _example_title(example)[:200]}
+        return {"part": "section", "new_section": new}
+    return None
+
+
+def _attr(value: str) -> str:
+    return html.escape(value, quote=True)
+
+
+def _marked(field: DesignField, *, custom: bool, depth: int = 0) -> list[str]:
+    """One field as markup, empty: Meriwether fills it. A Custom code field
+    keeps its label, required flag and placeholder, and a text field with no
+    placeholder of its own gets its label or key as one, so it starts as
+    words saying what belongs there and never as copy."""
+    pad = "  " * (depth + 1)
+    if field.kind == "setting":
+        return []
+    if field.kind == "group":
+        entry = [f for f in field.fields if custom or f.required] or field.fields[:1]
+        inner = [line for f in entry for line in _marked(f, custom=custom, depth=depth + 2)]
+        label = f' data-mw-label="{_attr(field.label)}"' if custom and field.label else ""
+        return [f'{pad}<ul data-mw-group="{field.key}"{label}>', f"{pad}  <li>", *inner, f"{pad}  </li>", f"{pad}</ul>"]
+    marks = f'data-mw-field="{field.key}" data-mw-kind="{field.kind}"'
+    if custom:
+        if field.label:
+            marks += f' data-mw-label="{_attr(field.label)}"'
+        if field.required:
+            marks += " data-mw-required"
+        if field.kind in ("text", "longtext") and depth == 0:
+            marks += f' data-mw-placeholder="{_attr(field.placeholder or field.label or field.key)}"'
+    element = {
+        "text": f"<p {marks}></p>",
+        "longtext": f"<div {marks}></div>",
+        "image": f'<img {marks} alt="">',
+        "video": f"<video {marks}></video>",
+        "model": f"<model-viewer {marks}></model-viewer>",
+        "link": f"<a {marks}></a>",
+    }[field.kind]
+    return [pad + element]
+
+
+#: A new Custom code section's fields when the stub has no example for the ask.
+_STUB_NEW_FIELDS = [
+    DesignField(key="heading", kind="text", label="Heading", placeholder="Heading"),
+    DesignField(key="body", kind="longtext", label="Text", placeholder="Text"),
+]
+_STUB_MENU = [
+    '  <nav aria-label="Main">',
+    '    <ul data-mw-menu="main">',
+    '      <li><a data-mw-field="link" data-mw-kind="link"><span data-mw-field="label" data-mw-kind="text"></span></a></li>',
+    "    </ul>",
+    "  </nav>",
+]
+
+
+#: The stub's styles: a column, and images that keep their place as they load.
+_STUB_CSS = ".stub { display: grid; gap: var(--mw-space-4); }\n.stub img { width: 100%; height: auto; aspect-ratio: 4 / 3; }\n"
+
+
+def _minimal_design(part: DesignPart | None) -> tuple[str, str]:
+    """A minimal valid design for one part, marking every field it must mark:
+    the layout's three slots; the header's menu; the footer's forms slot; a
+    predefined section's required fields and its records slot; every field of
+    a Custom code section (`None`: a new one)."""
+    if part is None or part.part == "section":
+        custom = part is None or part.template == "custom_code"
+        fields = _STUB_NEW_FIELDS if part is None or (custom and not part.fields) else part.fields
+        lines = [line for f in fields if custom or f.required for line in _marked(f, custom=custom)]
+        if part is not None and part.records:
+            lines.append('  <div data-mw-slot="records"></div>')
+        return "\n".join(['<div class="stub">', *lines, "</div>", ""]), _STUB_CSS
+    if part.part == "layout":
+        slots = [f'  <div data-mw-slot="{slot}"></div>' for slot in ("header", "sections", "footer")]
+        return "\n".join(['<div class="stub">', *slots, "</div>", ""]), ".stub { display: grid; }\n"
+    lines = [line for f in part.fields if f.required for line in _marked(f, custom=False)]
+    if part.part == "header":
+        lines = _STUB_MENU + lines
+    else:
+        lines.append('  <div data-mw-slot="forms"></div>')
+    return "\n".join(['<div class="stub">', *lines, "</div>", ""]), _STUB_CSS
+
+
+def stub_design(prompt: DesignPrompt) -> DraftedDesign:
+    """A deterministic draft for local runs, never a model's.
+
+    The worked example whose title and ask share the most words with the ask
+    (at least `_STUB_DESIGN_MIN_MATCH`), re-keyed to the part in scope it
+    designs (`_rekeyed`), with its files exactly as sent. Otherwise a minimal
+    valid design per part in scope, or a new Custom code section on the first
+    page when nothing is in scope (`_minimal_design`).
+
+    🔴 **It never copies the ask into a design**: the ask only picks an
+    example. Same request, same draft; `tests/fixtures/design.*.json` record
+    three, and a change here means re-recording
+    (`scripts/record_design_stub_fixtures.py`).
+    """
+    request = prompt.request
+    asked = _design_words(request.ask)
+    best: tuple[int, DesignExample, dict[str, Any]] | None = None
+    for example in request.examples:
+        score = len(asked & _design_words(_example_asked(example)))
+        target = _rekeyed(example, request)
+        if target is not None and score >= _STUB_DESIGN_MIN_MATCH and (best is None or score > best[0]):
+            best = (score, example, target)
+
+    if best is not None:
+        _, example, target = best
+        description = f"The worked example {example.name}, as a stub design."
+        parts = [dict(target, html=example.html, css=example.css, js=example.js, description=description)]
+    elif request.parts:
+        parts = []
+        for part in request.parts:
+            markup, css = _minimal_design(part)
+            parts.append(
+                {"part": part.part, "section_id": part.section_id, "html": markup, "css": css,
+                 "description": f"A minimal {part.part} design from the stub."}
+            )
+    else:
+        page = request.pages[0]
+        markup, css = _minimal_design(None)
+        new = {"page_id": page.id, "position": len(page.sections), "name": "New section"}
+        parts = [{"part": "section", "new_section": new, "html": markup, "css": css,
+                  "description": "A minimal Custom code section from the stub."}]
+    return DraftedDesign(parts=parts, notes=[_STUB_DESIGN_NOTE], tool_called=True, model_id=STUB_MODEL_ID)
+
+
 #: The four section types, in READING order — which is also the order the tool
 #: advertises them in, because the sequence is a hint the model uses and
 #: alphabetising it would throw that away. `in` works on a tuple, so the
@@ -1193,6 +1364,57 @@ _REVIEW_REPLY_TOOL: dict[str, Any] = {
 #: Effort for a review reply: a few rule-bound sentences.
 REVIEW_REPLY_EFFORT = "low"
 
+#: The design envelope: the drafted parts and the notes. A HINT, as for the
+#: other tools (Mantle refuses `strict: true`): `design.shape` keeps only these
+#: keys, validates every part against the contract and checks its scope.
+_DESIGN_TOOL: dict[str, Any] = {
+    "name": DESIGN_TOOL_NAME,
+    "description": (
+        "Emit the designs. Call this exactly once, with every part you drafted; "
+        "it is the only way the designs are delivered. Do not reply in prose "
+        "instead; prose is discarded."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "parts": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "part": {"type": "string", "enum": ["layout", "header", "footer", "section"]},
+                        "section_id": {"type": "string", "description": "A section in scope, by its id."},
+                        "new_section": {
+                            "type": "object",
+                            "description": "A new Custom code section: its page, its place (0 is first) and its name.",
+                            "properties": {
+                                "page_id": {"type": "string"},
+                                "position": {"type": "integer", "minimum": 0},
+                                "name": {"type": "string"},
+                            },
+                            "required": ["page_id", "position", "name"],
+                            "additionalProperties": False,
+                        },
+                        "html": {"type": "string", "description": "index.html: the part's markup, with field markers."},
+                        "css": {"type": "string", "description": "style.css."},
+                        "js": {"type": "string", "description": "script.js, one module; leave it out when there is none."},
+                        "description": {"type": "string", "description": "What the design does, in one or two sentences."},
+                    },
+                    "required": ["part", "html", "css", "description"],
+                    "additionalProperties": False,
+                },
+            },
+            "notes": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Only what you could not do as asked, and why: one short line each.",
+            },
+        },
+        "required": ["parts"],
+        "additionalProperties": False,
+    },
+}
+
 #: Effort for a campaign email: a short, rule-bound note, not an essay.
 #: `output_config.effort` is accepted by the Mantle endpoint (measured on the
 #: sibling runtime); `output_config.format` is the part it refuses.
@@ -1346,6 +1568,28 @@ class BedrockChatModel(ChatModel):
             usage=usage,
         )
 
+    def draft_design(self, *, prompt: DesignPrompt) -> DraftedDesign:
+        """The designs one ask needs through `_DESIGN_TOOL`, on the article
+        path (`_stream_tool_call`): the task, the rules and the worked
+        examples as the cached system block, the data's code as the second,
+        the data in the user turn; STREAMED, because a whole-site draft runs
+        to the full `max_tokens` (32000 by default) and the SDK refuses a
+        non-streaming call that could run past ten minutes. Unforced, then one
+        forced retry. A model that never calls the tool raises
+        `ModelCallFailed` with the usage spent. Nothing of the model's text is
+        logged."""
+        stable, volatile = prompt.split()
+        data, usage = self._stream_tool_call(
+            stable=stable, volatile=volatile, user_text=prompt.user, tool=_DESIGN_TOOL, label="design"
+        )
+        return DraftedDesign(
+            parts=data.get("parts"),
+            notes=data.get("notes"),
+            tool_called=True,
+            model_id=self._model_id,
+            usage=usage,
+        )
+
     def draft_talk_track(self, *, prompt: TalkTrackPrompt) -> DraftedTalkTrack:
         """One talk track through `_TALK_TRACK_TOOL`, on the campaign-email
         path (`_emit_tool_call`): the rules as one cached system block, the
@@ -1468,9 +1712,16 @@ class BedrockChatModel(ChatModel):
         label: str,
     ) -> tuple[dict[str, Any], TokenUsage]:
         """One structured answer through `tool`: the input it was called with,
-        and the usage of every call made to get it. Shared by both tasks, so
-        the streaming, the unforced first call and the one forced retry are
-        the same code for an article and for section copy."""
+        and the usage of every call made to get it. Shared by the article,
+        section copy and design tasks, so the streaming, the unforced first
+        call and the one forced retry are the same code for each.
+
+        Every failure after the first call answered raises `ModelCallFailed`
+        carrying what was spent: a forced retry that raises, and an answer with
+        no tool call. A task that settles cost (design) answers it with the
+        usage; the others let it reach the server as `GENERATION_FAILED`, as
+        before. A first call that raises is raised as it is: nothing is known
+        to have been spent."""
         system: list[TextBlockParam] = [
             # The cache breakpoint. Byte-stable across every request for one org.
             {"type": "text", "text": stable, "cache_control": {"type": "ephemeral"}},
@@ -1544,16 +1795,20 @@ class BedrockChatModel(ChatModel):
             # Streamed for the same reason as the first call. A retry that
             # used the non-streaming path would fail on the SDK guard rather
             # than on the model, and the error would name neither.
-            with self._client.messages.stream(
-                model=self._model_id,
-                max_tokens=self._max_tokens,
-                thinking={"type": "adaptive"},
-                system=system,
-                messages=messages,
-                tools=[tool],
-                tool_choice={"type": "tool", "name": tool["name"]},
-            ) as stream:
-                response = stream.get_final_message()
+            try:
+                with self._client.messages.stream(
+                    model=self._model_id,
+                    max_tokens=self._max_tokens,
+                    thinking={"type": "adaptive"},
+                    system=system,
+                    messages=messages,
+                    tools=[tool],
+                    tool_choice={"type": "tool", "name": tool["name"]},
+                ) as stream:
+                    response = stream.get_final_message()
+            except Exception as exc:
+                # The first call was billed; a plain raise would lose that.
+                raise ModelCallFailed(label, usage) from exc
             # Summed, not replaced: the first call's tokens were really spent,
             # and billing that reads only the retry under-reports every repaired
             # generation.
@@ -1563,18 +1818,20 @@ class BedrockChatModel(ChatModel):
             )
 
         if tool_use is None:
-            raise RuntimeError(
-                f"model produced no {label}: stop_reason="
-                f"{response.stop_reason!r}, blocks="
-                f"{[b.type for b in response.content]}, "
-                f"max_tokens={self._max_tokens}"
-                + (
+            logger.warning(
+                "model produced no %s: stop_reason=%r, blocks=%s, max_tokens=%s%s",
+                label,
+                response.stop_reason,
+                [b.type for b in response.content],
+                self._max_tokens,
+                (
                     " — the budget was consumed before an answer was produced;"
                     " raise max_tokens or lower effort."
                     if response.stop_reason == "max_tokens"
                     else ""
-                )
+                ),
             )
+            raise ModelCallFailed(label, usage)
 
         return dict(tool_use.input), usage
 

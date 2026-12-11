@@ -41,7 +41,7 @@ is drawn, on the server, so visitors and search engines see real content before 
 |---|---|---|
 | `data-mw-field="headline" data-mw-kind="text"` | any element that holds text | the field's text, escaped |
 | `data-mw-kind="longtext"` | a block container: `div`, `section`, `article`, `aside`, `li`, `dd`, `blockquote`, `td`, `figure` | the field's rich text (paragraphs, lists, headings). Never a `<p>`, `<dt>`, `<th>`, heading or inline element |
-| `data-mw-kind="image"` | `<img>` | `src`, `srcset`, `width`, `height` and `alt` |
+| `data-mw-kind="image"` | `<img>` | `src`, `srcset` and `alt`. Give the image its own `width` and `height` (or an `aspect-ratio` in CSS) so the page does not shift as it loads |
 | `data-mw-kind="video"` | `<video>` | `src`, and `poster` from its still |
 | `data-mw-kind="model"` | `<model-viewer>` | `src` from a `.glb` file, and `alt` |
 | `data-mw-kind="link"` | `<a>` | `href` from the link field (a page of the site, or its address); the label as text unless the `<a>` holds marked children |
@@ -101,7 +101,7 @@ The check refuses, naming the line:
   `<button type="submit">`, `<iframe>`, `<object>`, `<embed>`, `<template>`, `<noscript>`, and any
   `on…` attribute.
 - In CSS, a `style` attribute or an SVG attribute: `url()` pointing anywhere but the site's own media
-  (`/_media/<id>`), `@import`, `@font-face`, `@property` for a `--mw-` name, `@keyframes` named `mw-…`,
+  (`/_media/<id>`, and only a file in this site's media library), `@import`, `@scope`, `</`, `@font-face`, `@property` for a `--mw-` name, `@keyframes` named `mw-…`,
   a selector starting with `~` or `+`, an escaped function name, and `var()`, `env()` or `attr()` inside
   `image-set()`, `image()` or `src()`. Fonts come from the theme.
 - In the script: `import` of anything but the approved libraries; `fetch`, `XMLHttpRequest`,

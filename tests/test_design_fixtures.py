@@ -1,0 +1,75 @@
+"""The design fixtures this runtime fixes for the gateway.
+
+This runtime owns the `design` contract, and the gateway copies
+`tests/fixtures/design.*.json` into its own fixtures for its client spec
+(`design-drafted-on-request`). Every answer is recorded from the real handler
+by `scripts/record_design_stub_fixtures.py`; no recording is a model's output.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+
+from app.howto_generation.contracts import DesignRequest, DesignResponse
+
+ROOT = Path(__file__).resolve().parent.parent
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+NAMES = ("example-header", "new-section", "unmatched", "model-output-invalid")
+
+
+def _recorder() -> ModuleType:
+    path = ROOT / "scripts" / "record_design_stub_fixtures.py"
+    spec = importlib.util.spec_from_file_location("record_design_stub_fixtures", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+RECORDER = _recorder()
+
+
+def _load(name: str) -> Any:
+    return json.loads((FIXTURES / f"design.{name}.json").read_text(encoding="utf-8"))
+
+
+def test_the_recordings_are_byte_equal_to_what_the_handler_answers_now() -> None:
+    assert RECORDER.main(["--check"]) == 0, (
+        "the design answers changed: re-record with `.venv/bin/python scripts/record_design_stub_fixtures.py`"
+    )
+
+
+def test_the_recordings_are_these_four() -> None:
+    assert RECORDER.NAMES == NAMES
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_every_recorded_request_is_the_contract(name: str) -> None:
+    recording = _load(name)
+    assert set(recording) == {"request", "response"}
+    assert DesignRequest.model_validate(recording["request"])
+
+
+@pytest.mark.parametrize("name", ["example-header", "new-section", "unmatched"])
+def test_each_stub_answer_is_the_contract_with_its_audit(name: str) -> None:
+    recording = _load(name)
+    response = DesignResponse.model_validate(recording["response"])
+    assert response.audit.model_id == "stub"
+    assert response.audit.prompt_version == "design-1"
+    assert response.audit.organization_id == recording["request"]["organization_id"]
+
+
+def test_the_refusal_carries_its_usage() -> None:
+    recording = _load("model-output-invalid")
+    assert recording["request"] == _load("unmatched")["request"]
+    response = recording["response"]
+    assert set(response) == {"error_code", "message", "usage"}
+    assert response["error_code"] == "MODEL_OUTPUT_INVALID"
+    assert "(unknown_part)" in response["message"]
+    assert response["usage"]["input_tokens"] > 0
