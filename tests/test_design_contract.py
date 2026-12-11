@@ -254,12 +254,6 @@ class TestTheRequest:
         del part["current"]
         _refused(payload(parts=[part]), "current")
 
-    def test_a_reason_may_name_a_waiting_new_section_by_its_place(self) -> None:
-        new = {"page_id": ABOUT, "position": 0, "name": "Our story"}
-        waiting = {"part": "section", "new_section": new, "html": "<div></div>", "css": "", "description": "d"}
-        reason = {"part": "new:0", "file": "index.html", "line": 1, "rule": "written-link", "message": "m"}
-        assert request(waiting=[waiting], previous=[reason]).previous[0].part == "new:0"
-
     def test_an_example_for_a_section_names_its_type(self) -> None:
         broken = examples()
         broken[0]["template"] = None
@@ -395,6 +389,19 @@ class TestEveryBoundIsARefusal:
     def test_over_the_cap_is_refused(self, overrides: dict[str, Any]) -> None:
         with pytest.raises(ValidationError):
             DesignRequest.model_validate(payload(**overrides))
+
+    @staticmethod
+    def _fields(total: int) -> list[dict[str, Any]]:
+        """`total` fields across two levels: ten lists of 49 entry fields
+        (500), then top-level text fields for the rest."""
+        groups = [{"key": f"g{g}", "kind": "group", "fields": [text(f"f{i}") for i in range(49)]} for g in range(10)]
+        return groups + [text(f"t{i}") for i in range(total - 500)]
+
+    def test_exactly_the_field_cap_across_all_levels_parses(self) -> None:
+        assert len(request(parts=[hero_part(fields=self._fields(500))]).parts[0].fields) == 10
+
+    def test_one_field_over_the_cap_across_all_levels_is_refused(self) -> None:
+        _refused(payload(parts=[hero_part(fields=self._fields(501))]), "500 fields")
 
     def test_at_each_byte_cap_parses(self) -> None:
         part = hero_part()

@@ -18,6 +18,9 @@ design.unmatched.json             the hero and the footer in scope, an ask
 design.model-output-invalid.json  a scripted model drafting the header,
                                   which is not in scope on the unmatched
                                   request: the refusal, with its usage
+design.decline.json               a scripted model declining an ask for a
+                                  form, which the rules make impossible: no
+                                  part, one note, its usage
 ```
 
 🔴 **Every scripted answer below is HAND-WRITTEN, never a model's output: no
@@ -46,7 +49,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "fixtures"
 
-NAMES = ("example-header", "new-section", "unmatched", "model-output-invalid")
+NAMES = ("example-header", "new-section", "unmatched", "model-output-invalid", "decline")
 REQUEST_OF = {name: name for name in NAMES} | {"model-output-invalid": "unmatched"}
 
 #: The configured model id the recordings are made under.
@@ -67,6 +70,8 @@ def build_request(name: str) -> dict[str, Any]:
         )
     if name == "new-section":
         return payload(ask="Add a timeline of our history with photos.", parts=[])
+    if name == "decline":
+        return payload(ask="Add a form under the hero that emails us what people type.", parts=[hero_part()])
     footer = site_parts()[2]
     return payload(ask="Make it calmer.", parts=[hero_part(), footer])
 
@@ -88,6 +93,11 @@ def respond(request: dict[str, Any], name: str) -> dict[str, Any]:
         header = {"part": "header", "html": "<div></div>", "css": "", "description": "A calmer header."}
         usage = TokenUsage(input_tokens=41200, output_tokens=6100, cache_read_tokens=38900, cache_write_tokens=0)
         drafted = DraftedDesign(parts=[header], notes=[], tool_called=True, model_id=MODEL_ID, usage=usage)
+    if name == "decline":
+        # HAND-WRITTEN: a decline, as the prompt asks for one.
+        note = "Forms are Form sections, placed from the site builder; a design cannot hold one."
+        usage = TokenUsage(input_tokens=40800, output_tokens=420, cache_read_tokens=38900, cache_write_tokens=0)
+        drafted = DraftedDesign(parts=[], notes=[note], tool_called=True, model_id=MODEL_ID, usage=usage)
     result = design.handle(
         DesignRequest.model_validate(request),
         model=FakeChatModel(design=drafted),

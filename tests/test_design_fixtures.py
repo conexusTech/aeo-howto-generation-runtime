@@ -20,7 +20,7 @@ from app.howto_generation.contracts import DesignRequest, DesignResponse
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
-NAMES = ("example-header", "new-section", "unmatched", "model-output-invalid")
+NAMES = ("example-header", "new-section", "unmatched", "model-output-invalid", "decline")
 
 
 def _recorder() -> ModuleType:
@@ -45,7 +45,7 @@ def test_the_recordings_are_byte_equal_to_what_the_handler_answers_now() -> None
     )
 
 
-def test_the_recordings_are_these_four() -> None:
+def test_the_recordings_are_these_five() -> None:
     assert RECORDER.NAMES == NAMES
 
 
@@ -63,6 +63,14 @@ def test_each_stub_answer_is_the_contract_with_its_audit(name: str) -> None:
     assert response.audit.model_id == "stub"
     assert response.audit.prompt_version == "design-1"
     assert response.audit.organization_id == recording["request"]["organization_id"]
+
+
+def test_a_decline_is_a_design_answer_with_no_part_a_note_and_its_usage() -> None:
+    recording = _load("decline")
+    response = DesignResponse.model_validate(recording["response"])
+    assert (response.parts, len(response.notes)) == ([], 1)
+    assert response.usage.input_tokens > 0 and response.usage.output_tokens > 0
+    assert response.audit.model_id == "anthropic.claude-sonnet-5"
 
 
 def test_the_refusal_carries_its_usage() -> None:

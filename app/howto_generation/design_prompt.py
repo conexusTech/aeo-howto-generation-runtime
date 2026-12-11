@@ -92,8 +92,9 @@ WHAT YOU DRAFT.
 - Draft only the parts the ask needs, and only from parts, by part and, for
   a section, its section_id. A part that is not in parts cannot be drafted.
 - When the rules make the ask impossible (new pages or addresses, forms,
-  outside services, fonts or scripts, reading or sending data), draft no
-  part and say why in notes.
+  outside services, fonts, scripts or stylesheets, reading or sending
+  data), draft no part and say why in notes. A design's own script is not
+  outside: motion and behaviour go in its script.js.
 - When the ask wants something no part in scope can hold, add a new Custom
   code section: place it on a page from pages, at its position among that
   page's sections (0 is first), with a short name for the site builder.

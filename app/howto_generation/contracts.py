@@ -1588,7 +1588,7 @@ class DesignPartDraft(BaseModel):
         return self
 
 
-def _part_key(part: str, section_id: str | None) -> tuple[str, str | None]:
+def part_key(part: str, section_id: str | None) -> tuple[str, str | None]:
     """What a part in scope is known by: its kind and its section id, so a
     section whose id is `header` is never the header."""
     return part, section_id
@@ -1626,7 +1626,7 @@ class DesignRequest(BaseModel):
     def _scope_holds(self) -> DesignRequest:
         if not self.parts and not self.pages:
             raise ValueError("nothing in scope: no part to change and no page to add a section to")
-        keys = [_part_key(p.part, p.section_id) for p in self.parts]
+        keys = [part_key(p.part, p.section_id) for p in self.parts]
         if len(set(keys)) != len(keys):
             raise ValueError("a part is in scope more than once")
         names = [e.name for e in self.examples]
@@ -1637,7 +1637,7 @@ class DesignRequest(BaseModel):
             if draft.new_section is not None:
                 if draft.new_section.page_id not in page_ids:
                     raise ValueError("a waiting new section's page is not in scope")
-            elif _part_key(draft.part, draft.section_id) not in keys:
+            elif part_key(draft.part, draft.section_id) not in keys:
                 raise ValueError("a waiting draft's part is not in scope")
         return self
 

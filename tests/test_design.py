@@ -77,7 +77,7 @@ def sentinel_request() -> Any:
 
 #: sha256 of `design_prompt.SYSTEM`, by `PROMPT_VERSION`.
 SYSTEM_PINS = {
-    "design-1": "74452b8a626af46f3dffa8a671a506d43b958056b95de9d00bf05e41ce068220",
+    "design-1": "5e117415721fa5a8fd25fa0dc1fef83e0adc795a1332d41824a10d2851d00928",
 }
 
 
@@ -149,7 +149,7 @@ class TestThePrompt:
         system = " ".join(design_prompt.SYSTEM.split())
         assert "The gateway runs the check for you; you cannot run tools or a preview." in system
         assert "draft no part and say why in notes" in system
-        for impossible in ("new pages", "forms", "outside services"):
+        for impossible in ("new pages", "forms", "outside services, fonts, scripts or stylesheets"):
             assert impossible in system
 
     def test_a_waiting_new_section_is_named_by_its_place_in_waiting(self) -> None:
@@ -231,6 +231,38 @@ class TestTheWholePromptFits:
         assert isinstance(result, ErrorResponse)
         assert result.error_code == "INVALID_REQUEST"
         assert "600000" in result.message
+        assert model.design_calls == []
+
+    @staticmethod
+    def _sized(total: int) -> dict[str, Any]:
+        """Worked examples that make the composed prompt exactly `total`
+        characters: fillers of plain `a`s, each character one character of the
+        cached half."""
+        caps = {"html": 65536, "css": 65536, "js": 131072, "about": 32768}
+
+        def filler(i: int) -> dict[str, Any]:
+            return {"name": f"filler-{i}", "part": "layout", "template": None, "about": "", "html": "", "css": "", "js": ""}
+
+        fillers = [filler(i) for i in range(3)]
+        left = total - design_prompt.compose(request(examples=fillers)).size()
+        for f in fillers:
+            for key, cap in caps.items():
+                f[key] = "a" * min(cap, left)
+                left -= len(f[key])
+        assert left == 0
+        return {"examples": fillers}
+
+    def test_a_prompt_exactly_at_the_cap_reaches_the_model(self) -> None:
+        overrides = self._sized(design_prompt.MAX_DESIGN_PROMPT_CHARS)
+        assert design_prompt.compose(request(**overrides)).size() == 600_000
+        model = scripted([part()])
+        assert isinstance(run(model, **overrides), DesignResponse)
+        assert len(model.design_calls) == 1
+
+    def test_a_prompt_one_character_over_the_cap_is_refused(self) -> None:
+        model = scripted([part()])
+        result = run(model, **self._sized(design_prompt.MAX_DESIGN_PROMPT_CHARS + 1))
+        assert isinstance(result, ErrorResponse) and result.error_code == "INVALID_REQUEST"
         assert model.design_calls == []
 
     def test_the_ordinary_request_fits(self) -> None:

@@ -40,7 +40,6 @@ from app.config import Settings
 from app.howto_generation import design_prompt
 from app.howto_generation.contracts import (
     MAX_DESIGN_NOTE_CHARS,
-    _part_key,
     MAX_DESIGN_NOTES,
     DesignAudit,
     DesignPartDraft,
@@ -48,6 +47,7 @@ from app.howto_generation.contracts import (
     DesignResponse,
     ErrorResponse,
     TokenUsage,
+    part_key,
 )
 from app.howto_generation.model import ChatModel, DraftedDesign, ModelCallFailed
 
@@ -113,7 +113,7 @@ def shape(
         where = sorted({".".join(str(x) for x in e["loc"]) for e in exc.errors()})[:5]
         raise OutOfShape("invalid_part", f"the drafted designs failed validation at {', '.join(where)}") from None
 
-    in_scope = {_part_key(p.part, p.section_id) for p in request.parts}
+    in_scope = {part_key(p.part, p.section_id) for p in request.parts}
     places = {page.id: len(page.sections) for page in request.pages}
     seen: set[tuple[str, str | None]] = set()
     for part in answer.parts:
@@ -124,7 +124,7 @@ def shape(
             if part.new_section.position > room:
                 raise OutOfShape("unknown_place", "a new section is placed past the end of its page")
             continue
-        key = _part_key(part.part, part.section_id)
+        key = part_key(part.part, part.section_id)
         if key not in in_scope:
             raise OutOfShape("unknown_part", f"the model drafted a {part.part} part that is not in scope")
         if key in seen:
