@@ -1358,6 +1358,9 @@ MAX_DESIGN_REASONS = 200
 #: The gateway's `DESIGN_DESCRIPTION_MAX`.
 MAX_DESIGN_DESCRIPTION_CHARS = 2000
 MAX_DESIGN_FIELDS = 60
+#: Fields of one part across all its levels, counted on the raw input before
+#: any is built.
+MAX_DESIGN_PART_FIELDS = 500
 MAX_DESIGN_PAGES = 100
 MAX_DESIGN_MEDIA = 40
 MAX_DESIGN_THEME_PROPERTIES = 300
@@ -1440,6 +1443,23 @@ class DesignField(BaseModel):
     fields: list[DesignField] = Field(default_factory=list, max_length=MAX_DESIGN_FIELDS)
 
 
+def _count_raw_fields(raw: Any) -> int:
+    """Fields in a raw `fields` value across every level, counting no
+    further than one past the cap."""
+    count, stack = 0, [raw]
+    while stack and count <= MAX_DESIGN_PART_FIELDS:
+        level = stack.pop()
+        if not isinstance(level, list):
+            continue
+        for item in level:
+            count += 1
+            if count > MAX_DESIGN_PART_FIELDS:
+                break
+            if isinstance(item, dict):
+                stack.append(item.get("fields"))
+    return count
+
+
 def _field_depth(fields: list[DesignField]) -> int:
     return max((1 + _field_depth(f.fields) for f in fields), default=0)
 
@@ -1463,7 +1483,16 @@ class DesignPart(BaseModel):
     #: True when the section draws Meriwether records, so its design needs
     #: the records slot.
     records: bool = False
-    current: DesignFiles | None = None
+    #: Required: the gateway sends the part's own design, or the template's
+    #: generated one when it has none.
+    current: DesignFiles
+
+    @field_validator("fields", mode="before")
+    @classmethod
+    def _fields_bounded(cls, value: Any) -> Any:
+        if _count_raw_fields(value) > MAX_DESIGN_PART_FIELDS:
+            raise ValueError(f"a part declares more than {MAX_DESIGN_PART_FIELDS} fields across all levels")
+        return value
 
     @model_validator(mode="after")
     def _section_named(self) -> DesignPart:
@@ -1513,7 +1542,8 @@ class DesignCheckReason(BaseModel):
 
     model_config = _INBOUND_STRICT
 
-    #: `layout`, `header`, `footer` or a section's id, as the check names it.
+    #: `layout`, `header`, `footer` or a section's id, as the check names it;
+    #: a new section of the waiting draft is `new:<its index in waiting>`.
     part: str = Field(min_length=1, max_length=100)
     file: Literal["index.html", "style.css", "script.js"]
     line: int | None = Field(default=None, ge=1)
@@ -1558,8 +1588,10 @@ class DesignPartDraft(BaseModel):
         return self
 
 
-def _part_key(part: str, section_id: str | None) -> str:
-    return section_id if part == "section" and section_id else part
+def _part_key(part: str, section_id: str | None) -> tuple[str, str | None]:
+    """What a part in scope is known by: its kind and its section id, so a
+    section whose id is `header` is never the header."""
+    return part, section_id
 
 
 class DesignRequest(BaseModel):
@@ -1618,11 +1650,20 @@ class DesignResponse(BaseModel):
     model_config = _OUTBOUND
 
     task: Literal["design"] = "design"
-    parts: list[DesignPartDraft] = Field(min_length=1, max_length=MAX_DESIGN_PARTS)
+    #: Empty only for a decline: an ask the rules make impossible, with why
+    #: in `notes`.
+    parts: list[DesignPartDraft] = Field(max_length=MAX_DESIGN_PARTS)
     #: What the model wants the person to know (a part it could not change as
-    #: asked, say), one line each. Model text, shown to a super user only.
+    #: asked, say, or why it declined), one line each. Model text, shown to a
+    #: super user only.
     notes: list[Annotated[str, Field(max_length=MAX_DESIGN_NOTE_CHARS)]] = Field(
         default_factory=list, max_length=MAX_DESIGN_NOTES
     )
     audit: DesignAudit
     usage: TokenUsage = Field(default_factory=TokenUsage)
+
+    @model_validator(mode="after")
+    def _parts_or_a_decline(self) -> DesignResponse:
+        if not self.parts and not self.notes:
+            raise ValueError("a design answer holds a part, or notes saying why it declined")
+        return self

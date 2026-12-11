@@ -62,7 +62,8 @@ is drawn, on the server, so visitors and search engines see real content before 
   left out. You cannot add fields to a predefined section.
 - **A Custom code section** declares its fields with its markers: each `data-mw-field` with its kind
   becomes a field the owners edit; a group becomes a list. `data-mw-required` makes a field required
-  before publishing, `data-mw-placeholder="…"` is the text a new field starts with, and
+  before publishing, `data-mw-placeholder="…"` is the text a new optional field starts with (a required field starts
+  empty, because its owner must write it before publishing; it takes no placeholder), and
   `data-mw-label="Card title"` is its name in the site builder.
 - **The header** marks the menu (required) and its own fields: `phone`, `buttonLabel` (a link) and
   the list `utilityLinks`.

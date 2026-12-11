@@ -156,12 +156,25 @@ class TestAnUnmatchedAsk:
         assert 'data-mw-group="links"' in footer
         assert {f["key"] for f in fields_of(footer)} == {"label", "link"}
         hero = fields_of(by_part["section"].html)
-        assert {f["key"]: f["attrs"]["data-mw-kind"] for f in hero} == {"headline": "text", "image": "image"}
+        # Every field of a predefined section, never its setting (variant).
+        assert {f["key"]: f["attrs"]["data-mw-kind"] for f in hero} == {
+            "eyebrow": "text",
+            "headline": "text",
+            "subhead": "text",
+            "text": "text",
+            "primaryHref": "link",
+            "primaryLabel": "text",
+            "secondaryHref": "link",
+            "secondaryLabel": "text",
+            "image": "image",
+        }
+        assert 'data-mw-group="bullets"' in by_part["section"].html
 
     def test_a_records_section_keeps_its_records_slot(self) -> None:
-        part = hero_part(template="testimonials", fields=[], records=True)
+        part = hero_part(template="testimonials", fields=[], records=True, enhancers=["slider"])
         result = drafted(ask=self.ASK, parts=[part])
         assert 'data-mw-slot="records"' in result.parts[0].html
+        assert 'data-mw-enhance="slider"' in result.parts[0].html
 
     def test_a_custom_code_section_keeps_every_field_it_holds(self) -> None:
         fields = [
@@ -173,7 +186,9 @@ class TestAnUnmatchedAsk:
         html = drafted(ask=self.ASK, parts=[part]).parts[0].html
         assert [f["key"] for f in fields_of(html)] == ["title", "photo", "body"]
         assert 'data-mw-group="cards" data-mw-label="Cards"' in html
-        assert 'data-mw-required data-mw-placeholder="Title"' in html
+        # The required title starts empty for its owner; no placeholder.
+        title = fields_of(html)[0]["attrs"]
+        assert "data-mw-required" in title and "data-mw-placeholder" not in title
 
     def test_nothing_in_scope_adds_a_minimal_custom_code_section(self) -> None:
         result = drafted(ask=self.ASK, parts=[])
@@ -200,13 +215,15 @@ class TestQaOnTheStub:
         markup = result.parts[0].html
         assert all(f["text"].strip() == "" for f in fields_of(markup)), "a field holds text"
         top = _top_level_text_fields(markup)
-        assert top and all("data-mw-placeholder" in f["attrs"] for f in top)
+        optional = [f for f in top if "data-mw-required" not in f["attrs"]]
+        assert optional and all("data-mw-placeholder" in f["attrs"] for f in optional)
+        assert all("data-mw-placeholder" not in f["attrs"] for f in top if "data-mw-required" in f["attrs"])
         assert "calmer" not in markup and "history with photos" not in markup
 
     def test_draft_marks_every_field_for_a_predefined_hero(self) -> None:
         result = drafted(ask="a hero with the photo full-bleed and the headline over it", parts=[hero_part()])
         keys = {f["key"] for f in fields_of(result.parts[0].html)}
-        assert {"headline", "image"} <= keys
+        assert {"eyebrow", "headline", "subhead", "image", "primaryHref"} <= keys
 
 
 class TestRevising:
@@ -319,6 +336,16 @@ class TestTheBedrockPath:
         bedrock, _ = _bedrock_with([_tool(stray)])
         result = design.handle(request(), model=bedrock, settings=SETTINGS)
         assert isinstance(result, ErrorResponse) and result.error_code == "MODEL_OUTPUT_INVALID"
+        assert "(unknown_part)" in result.message
+
+    def test_an_answer_cut_off_at_max_tokens_is_refused_as_truncated_with_its_usage(self) -> None:
+        cut = _tool(GOOD)
+        cut.stop_reason = "max_tokens"
+        bedrock, _ = _bedrock_with([cut])
+        result = design.handle(request(), model=bedrock, settings=SETTINGS)
+        assert isinstance(result, ErrorResponse) and result.error_code == "MODEL_OUTPUT_INVALID"
+        assert "(truncated)" in result.message
+        assert result.usage is not None and result.usage.output_tokens == 3
 
 
 class TestNoNetwork:

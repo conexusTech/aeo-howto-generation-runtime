@@ -38,6 +38,10 @@ PROMPT_VERSION = "design-1"
 TOOL_NAME = "emit_designs"
 #: Random bytes in the nonce: 32 hex characters, unguessable by the data.
 NONCE_BYTES = 16
+#: The most characters a composed prompt may hold: the cached half and the
+#: user turn together, a margin inside the model's context. A request over it
+#: is refused before the model is called.
+MAX_DESIGN_PROMPT_CHARS = 600_000
 #: The request's site-side values, shown to the model only inside the data block.
 DATA_FIELDS = frozenset({"ask", "parts", "pages", "theme", "media", "previous", "waiting"})
 
@@ -48,7 +52,8 @@ Meriwether super user asked for a change in plain words; you write the
 designs that change needs, each as the files of one part. The design rules
 and the worked examples below are how to write them. Every design you write
 is checked against those rules before anyone sees it, and a design that
-breaks one is refused.
+breaks one is refused. The gateway runs the check for you; you cannot run
+tools or a preview.
 
 THE DATA.
 The site and the ask arrive in the user message as one JSON object between
@@ -86,6 +91,9 @@ The object's keys:
 WHAT YOU DRAFT.
 - Draft only the parts the ask needs, and only from parts, by part and, for
   a section, its section_id. A part that is not in parts cannot be drafted.
+- When the rules make the ask impossible (new pages or addresses, forms,
+  outside services, fonts or scripts, reading or sending data), draft no
+  part and say why in notes.
 - When the ask wants something no part in scope can hold, add a new Custom
   code section: place it on a page from pages, at its position among that
   page's sections (0 is first), with a short name for the site builder.
@@ -102,10 +110,11 @@ WHAT YOU DRAFT.
 YOU WRITE NO COPY.
 The words, images, videos and links a visitor sees are the site's content,
 kept in fields and edited by the owners. A design never holds them: it marks
-where each goes. Existing content stays in its fields. Each text and long
-text field a Custom code design declares outside a list carries
-data-mw-placeholder: the words the ask gives for it, or else a few words
-saying what belongs there. Never invent a fact, a name, a number, a price or a
+where each goes. Existing content stays in its fields. For the text and
+long text fields a Custom code design declares outside a list: A field that
+is not data-mw-required carries data-mw-placeholder, the words the ask gives
+for it or else a few words saying what belongs there. A required field
+starts empty, with no placeholder: its owner writes it before publishing. Never invent a fact, a name, a number, a price or a
 claim about the business. The names of controls, as the worked examples have
 them (a Menu button, a Pause turning button), are not copy.
 
@@ -115,10 +124,13 @@ One or two plain sentences on what the design does, for the super user.
 REVISING.
 When waiting is present, start from those designs and change them only as
 the ask says. When previous is present, fix every reason it names, and
-change nothing else in those parts.
+change nothing else in those parts. A reason names a part as its part and
+section_id do; a new section in waiting is named "new:" and its index in
+waiting (new:0 is the first part of waiting).
 
 OUTPUT.
-Call the emit_designs tool exactly once, with every part you drafted. Use
+Call the emit_designs tool exactly once, with every part you drafted (none
+when you decline). Use
 notes, one short line each, only for what you could not do as asked, and
 why. It is the only way the designs are delivered; prose outside it is
 discarded.
@@ -161,6 +173,10 @@ class DesignPrompt:
 
     def split(self) -> tuple[str, str]:
         return self.stable, self.volatile
+
+    def size(self) -> int:
+        """Characters sent to the model, every half."""
+        return len(self.stable) + len(self.volatile) + len(self.user)
 
 
 def data_json(request: DesignRequest) -> str:

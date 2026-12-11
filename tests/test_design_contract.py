@@ -232,13 +232,33 @@ class TestTheRequest:
     def test_a_section_part_needs_its_id_and_type_and_a_site_part_takes_neither(self) -> None:
         _refused(payload(parts=[hero_part(section_id=None)]), "section_id")
         _refused(payload(parts=[hero_part(template=None)]), "template")
-        header = {"part": "header", "section_id": HERO_ID, "fields": []}
+        header = {"part": "header", "section_id": HERO_ID, "fields": [], "current": {"html": "", "css": ""}}
         _refused(payload(parts=[header]), "section_id")
 
     def test_a_part_named_twice_is_refused(self) -> None:
         _refused(payload(parts=[hero_part(), hero_part()]), "more than once")
-        layout = {"part": "layout", "fields": []}
+        layout = {"part": "layout", "fields": [], "current": {"html": "<div></div>", "css": ""}}
         _refused(payload(parts=[layout, copy.deepcopy(layout)]), "more than once")
+
+    def test_a_section_whose_id_is_header_is_not_the_header(self) -> None:
+        # The scope key is (part, section_id): a section id never stands in
+        # for a site part, so both are in scope at once.
+        header = site_parts()[1]
+        req = request(parts=[header, hero_part(section_id="header")])
+        assert [(p.part, p.section_id) for p in req.parts] == [("header", None), ("section", "header")]
+        waiting = {"part": "header", "html": "<div></div>", "css": "", "description": "d"}
+        _refused(payload(parts=[hero_part(section_id="header")], waiting=[waiting]), "not in scope")
+
+    def test_a_part_comes_with_its_current_design(self) -> None:
+        part = hero_part()
+        del part["current"]
+        _refused(payload(parts=[part]), "current")
+
+    def test_a_reason_may_name_a_waiting_new_section_by_its_place(self) -> None:
+        new = {"page_id": ABOUT, "position": 0, "name": "Our story"}
+        waiting = {"part": "section", "new_section": new, "html": "<div></div>", "css": "", "description": "d"}
+        reason = {"part": "new:0", "file": "index.html", "line": 1, "rule": "written-link", "message": "m"}
+        assert request(waiting=[waiting], previous=[reason]).previous[0].part == "new:0"
 
     def test_an_example_for_a_section_names_its_type(self) -> None:
         broken = examples()
@@ -340,6 +360,19 @@ def _over_caps() -> list[Any]:
         pytest.param({"parts": big_part("css", MAX_DESIGN_CSS_BYTES)}, id="part-css"),
         pytest.param({"parts": big_part("js", MAX_DESIGN_JS_BYTES)}, id="part-js"),
         pytest.param({"parts": [hero_part(fields=[text(f"f{i}") for i in range(61)])]}, id="fields-count"),
+        pytest.param(
+            {
+                "parts": [
+                    hero_part(
+                        fields=[
+                            {"key": f"g{g}", "kind": "group", "fields": [text(f"f{i}") for i in range(50)]}
+                            for g in range(10)
+                        ]
+                    )
+                ]
+            },
+            id="fields-total",
+        ),
         pytest.param({"parts": [hero_part(name="n" * 201)]}, id="part-name"),
         pytest.param({"parts": one_part, "previous": [reason] * (MAX_DESIGN_REASONS + 1)}, id="reasons-count"),
         pytest.param({"previous": [dict(reason, message="m" * 1001)]}, id="reason-message"),

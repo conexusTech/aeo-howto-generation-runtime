@@ -10,7 +10,8 @@ data block   tool       each file within its cap
 1. **Compose** (`design_prompt`): the task, the rules and the worked examples
    as the cached half; the ask and the site as one nonce-tagged data block.
 2. **Draft.** The only model call, through the emit tool, streamed.
-3. **Shape and scope, and only those**: the tool called; at least one part,
+3. **Shape and scope, and only those**: not cut off at the token budget; the
+   tool called; at least one part, or none with a note saying why (a decline),
    each with only the keys a part has (others dropped), its files within the
    gateway's byte caps, a description; each part one the request put in scope
    (`layout`, `header` or `footer` as sent, a section by its id), or a new
@@ -39,6 +40,7 @@ from app.config import Settings
 from app.howto_generation import design_prompt
 from app.howto_generation.contracts import (
     MAX_DESIGN_NOTE_CHARS,
+    _part_key,
     MAX_DESIGN_NOTES,
     DesignAudit,
     DesignPartDraft,
@@ -86,12 +88,17 @@ def shape(
     """The answer, or `OutOfShape`. Notes are the model's asides, not designs:
     non-strings are dropped and the rest cut to their caps rather than
     refusing a whole draft over one."""
+    if drafted.stop_reason == "max_tokens":
+        # A cut-off answer can still parse: a whole-site draft missing its
+        # last parts reads as a smaller draft. Never take one.
+        raise OutOfShape("truncated", "the model's answer was cut off at its token budget")
     if not drafted.tool_called:
         raise OutOfShape("no_tool_call", "the model did not call the emit tool")
-    if not isinstance(drafted.parts, list) or not drafted.parts:
-        raise OutOfShape("no_parts", "the model drafted no part")
     raw_notes = drafted.notes if isinstance(drafted.notes, list) else []
     notes = [n.strip()[:MAX_DESIGN_NOTE_CHARS] for n in raw_notes if isinstance(n, str) and n.strip()]
+    # No part is a decline only when a note says why.
+    if not isinstance(drafted.parts, list) or (not drafted.parts and not notes):
+        raise OutOfShape("no_parts", "the model drafted no part and gave no reason")
     try:
         answer = DesignResponse.model_validate(
             {
@@ -106,9 +113,9 @@ def shape(
         where = sorted({".".join(str(x) for x in e["loc"]) for e in exc.errors()})[:5]
         raise OutOfShape("invalid_part", f"the drafted designs failed validation at {', '.join(where)}") from None
 
-    in_scope = {p.section_id if p.part == "section" else p.part for p in request.parts}
+    in_scope = {_part_key(p.part, p.section_id) for p in request.parts}
     places = {page.id: len(page.sections) for page in request.pages}
-    seen: set[str] = set()
+    seen: set[tuple[str, str | None]] = set()
     for part in answer.parts:
         if part.new_section is not None:
             room = places.get(part.new_section.page_id)
@@ -117,7 +124,7 @@ def shape(
             if part.new_section.position > room:
                 raise OutOfShape("unknown_place", "a new section is placed past the end of its page")
             continue
-        key = part.section_id if part.part == "section" else part.part
+        key = _part_key(part.part, part.section_id)
         if key not in in_scope:
             raise OutOfShape("unknown_part", f"the model drafted a {part.part} part that is not in scope")
         if key in seen:
@@ -152,6 +159,23 @@ def _failed_after_billing(request: DesignRequest, failure: ModelCallFailed) -> E
 def handle(request: DesignRequest, *, model: ChatModel, settings: Settings) -> DesignResponse | ErrorResponse:
     """Draft the designs one ask needs, shape- and scope-checked, with the audit."""
     prompt = design_prompt.compose(request)
+    if prompt.size() > design_prompt.MAX_DESIGN_PROMPT_CHARS:
+        # Every piece is capped, but together they can outgrow the model's
+        # context: refused before any spend, as the gateway's own bad body is.
+        logger.warning(
+            "design: request over the prompt cap request_id=%s organization_id=%s prompt_chars=%s",
+            request.request_id,
+            request.organization_id,
+            prompt.size(),
+        )
+        return ErrorResponse(
+            error_code="INVALID_REQUEST",
+            message=(
+                f"the request makes a prompt of {prompt.size()} characters, over the "
+                f"{design_prompt.MAX_DESIGN_PROMPT_CHARS} the model's context holds; send fewer "
+                "or smaller worked examples or parts"
+            ),
+        )
     try:
         drafted = model.draft_design(prompt=prompt)
     except ModelCallFailed as failure:

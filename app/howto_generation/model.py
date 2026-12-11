@@ -177,6 +177,8 @@ class DraftedDesign(BaseModel):
     parts: Any = None
     notes: Any = None
     tool_called: bool = False
+    #: The answer's stop reason; `max_tokens` means it was cut off.
+    stop_reason: str | None = None
     model_id: str | None = None
     usage: TokenUsage | None = None
 
@@ -965,17 +967,19 @@ def _attr(value: str) -> str:
     return html.escape(value, quote=True)
 
 
-def _marked(field: DesignField, *, custom: bool, depth: int = 0) -> list[str]:
-    """One field as markup, empty: Meriwether fills it. A Custom code field
-    keeps its label, required flag and placeholder, and a text field with no
-    placeholder of its own gets its label or key as one, so it starts as
-    words saying what belongs there and never as copy."""
+def _marked(field: DesignField, *, custom: bool, every: bool, depth: int = 0) -> list[str]:
+    """One field as markup, empty: Meriwether fills it. `every` marks every
+    field of a list's entry, else only its required ones. A Custom code field
+    keeps its label and required flag; an optional text field outside a list
+    gets a placeholder (its own, else its label or key), so it starts as
+    words saying what belongs there and never as copy, and a required one
+    starts empty for its owner to write."""
     pad = "  " * (depth + 1)
     if field.kind == "setting":
         return []
     if field.kind == "group":
-        entry = [f for f in field.fields if custom or f.required] or field.fields[:1]
-        inner = [line for f in entry for line in _marked(f, custom=custom, depth=depth + 2)]
+        entry = (field.fields if every else [f for f in field.fields if f.required]) or field.fields[:1]
+        inner = [line for f in entry for line in _marked(f, custom=custom, every=every, depth=depth + 2)]
         label = f' data-mw-label="{_attr(field.label)}"' if custom and field.label else ""
         return [f'{pad}<ul data-mw-group="{field.key}"{label}>', f"{pad}  <li>", *inner, f"{pad}  </li>", f"{pad}</ul>"]
     marks = f'data-mw-field="{field.key}" data-mw-kind="{field.kind}"'
@@ -984,7 +988,7 @@ def _marked(field: DesignField, *, custom: bool, depth: int = 0) -> list[str]:
             marks += f' data-mw-label="{_attr(field.label)}"'
         if field.required:
             marks += " data-mw-required"
-        if field.kind in ("text", "longtext") and depth == 0:
+        if field.kind in ("text", "longtext") and depth == 0 and not field.required:
             marks += f' data-mw-placeholder="{_attr(field.placeholder or field.label or field.key)}"'
     element = {
         "text": f"<p {marks}></p>",
@@ -1016,21 +1020,24 @@ _STUB_CSS = ".stub { display: grid; gap: var(--mw-space-4); }\n.stub img { width
 
 
 def _minimal_design(part: DesignPart | None) -> tuple[str, str]:
-    """A minimal valid design for one part, marking every field it must mark:
-    the layout's three slots; the header's menu; the footer's forms slot; a
-    predefined section's required fields and its records slot; every field of
-    a Custom code section (`None`: a new one)."""
+    """A minimal valid design for one part: the layout's three slots; the
+    header's menu and required fields; the footer's forms slot and required
+    fields; every field of a section, with a predefined section's records
+    slot and each enhancer its template mounts, wrapped around them (Custom
+    code takes none); `None` is a new Custom code section."""
     if part is None or part.part == "section":
         custom = part is None or part.template == "custom_code"
         fields = _STUB_NEW_FIELDS if part is None or (custom and not part.fields) else part.fields
-        lines = [line for f in fields if custom or f.required for line in _marked(f, custom=custom)]
+        lines = [line for f in fields for line in _marked(f, custom=custom, every=True)]
         if part is not None and part.records:
             lines.append('  <div data-mw-slot="records"></div>')
+        for kind in reversed(part.enhancers if part is not None and not custom else []):
+            lines = [f'  <div data-mw-enhance="{kind}">', *("  " + line for line in lines), "  </div>"]
         return "\n".join(['<div class="stub">', *lines, "</div>", ""]), _STUB_CSS
     if part.part == "layout":
         slots = [f'  <div data-mw-slot="{slot}"></div>' for slot in ("header", "sections", "footer")]
         return "\n".join(['<div class="stub">', *slots, "</div>", ""]), ".stub { display: grid; }\n"
-    lines = [line for f in part.fields if f.required for line in _marked(f, custom=False)]
+    lines = [line for f in part.fields if f.required for line in _marked(f, custom=False, every=False)]
     if part.part == "header":
         lines = _STUB_MENU + lines
     else:
@@ -1454,7 +1461,7 @@ class BedrockChatModel(ChatModel):
 
     def generate(self, *, prompt: PromptComposition) -> GeneratedArticle:
         stable, volatile = prompt.split()
-        data, usage = self._stream_tool_call(
+        data, usage, _ = self._stream_tool_call(
             stable=stable,
             volatile=volatile,
             user_text="Write the article now.",
@@ -1467,7 +1474,7 @@ class BedrockChatModel(ChatModel):
 
     def draft_section_copy(self, *, prompt: SectionCopyPrompt) -> DraftedSectionCopy:
         stable, volatile = prompt.split()
-        data, usage = self._stream_tool_call(
+        data, usage, _ = self._stream_tool_call(
             stable=stable,
             volatile=volatile,
             user_text="Write the copy now.",
@@ -1579,13 +1586,14 @@ class BedrockChatModel(ChatModel):
         `ModelCallFailed` with the usage spent. Nothing of the model's text is
         logged."""
         stable, volatile = prompt.split()
-        data, usage = self._stream_tool_call(
+        data, usage, stop_reason = self._stream_tool_call(
             stable=stable, volatile=volatile, user_text=prompt.user, tool=_DESIGN_TOOL, label="design"
         )
         return DraftedDesign(
             parts=data.get("parts"),
             notes=data.get("notes"),
             tool_called=True,
+            stop_reason=stop_reason,
             model_id=self._model_id,
             usage=usage,
         )
@@ -1710,9 +1718,11 @@ class BedrockChatModel(ChatModel):
         user_text: str,
         tool: dict[str, Any],
         label: str,
-    ) -> tuple[dict[str, Any], TokenUsage]:
+    ) -> tuple[dict[str, Any], TokenUsage, str | None]:
         """One structured answer through `tool`: the input it was called with,
-        and the usage of every call made to get it. Shared by the article,
+        the usage of every call made to get it, and the answering call's stop
+        reason (`max_tokens`: cut off; design refuses that, the article and
+        section copy only log it, as before). Shared by the article,
         section copy and design tasks, so the streaming, the unforced first
         call and the one forced retry are the same code for each.
 
@@ -1833,7 +1843,7 @@ class BedrockChatModel(ChatModel):
             )
             raise ModelCallFailed(label, usage)
 
-        return dict(tool_use.input), usage
+        return dict(tool_use.input), usage, response.stop_reason
 
 
 def parse_article(data: dict[str, Any]) -> GeneratedArticle:
