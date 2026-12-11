@@ -55,3 +55,23 @@ order and numbering it here removes a class of defect rather than validating for
 it. A section with an unrecognised type is **dropped rather than coerced** — the
 four types drive rendering, and quietly mapping an invented fifth onto a step
 publishes something in a shape nobody chose.
+
+## One method per task
+
+`generate` is the only abstract method; `draft_section_copy`,
+`draft_campaign_email`, `draft_talk_track`, `draft_customer_message`,
+`draft_review_reply` and `draft_design` raise `NotImplementedError` on the base,
+so a test double written for one task still constructs and answers any other
+with `GENERATION_FAILED`. `FakeChatModel` takes a scripted answer per task, or
+falls back to that task's deterministic stub (`stub_design` for
+[design](/lib/design.md)).
+
+Two call paths. The short CRM tasks go through `_emit_tool_call`, not
+streamed (budgets of at most 2,000 tokens). The article, section copy and
+`draft_design` go through `_stream_tool_call`, **streamed**, because the SDK
+refuses a non-streaming call whose `max_tokens` could run past ten minutes and
+32,000 does. `_stream_tool_call` returns the answering call's stop reason too;
+design refuses a `max_tokens` answer as truncated. A billed call that ends
+with no answer raises `ModelCallFailed` carrying the tokens spent, on both
+paths.
+

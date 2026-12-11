@@ -9,7 +9,7 @@ timestamp: 2026-09-03
 
 # POST /invocations
 
-Six tasks. `task` absent or `"article"`: one article, generated or regenerated,
+Seven tasks. `task` absent or `"article"`: one article, generated or regenerated,
 described below. `task: "section_copy"`: copy for one section of an
 organization's site; its request, response and rules are in
 [section copy](/lib/section-copy.md). `task: "campaign_email"`: one campaign
@@ -19,6 +19,8 @@ see [talk track](/lib/talk-track.md). `task: "customer_message"`: one text or
 email to a customer, from the gateway's context pack, for Meriwether CRM; see
 [customer message](/lib/customer-message.md). `task: "review_reply"`: one public
 reply to a Google review, for Meriwether CRM; see [review reply](/lib/review-reply.md).
+`task: "design"`: the designs one ask for a Meriwether site needs; see
+[design](/lib/design.md).
 
 One article, generated or regenerated. Called by the gateway,
 [aeo-backend](aeo-backend:/service.md), which assembles the request from the
@@ -47,7 +49,7 @@ gateway change into an outage in a repo nobody touched. The exceptions are
 `campaign_email`, which refuses an unknown top-level key because its contract
 was fixed for both halves at once, and `talk_track`, which refuses one in any
 object of the request (the customer's value included), `seller.voice_tone`
-alone being free-form, and `customer_message` and `review_reply`, which refuse one in any object.
+alone being free-form, and `customer_message`, `review_reply` and `design`, which refuse one in any object.
 
 ## Response
 
@@ -61,17 +63,17 @@ it should surface to an operator and a fault it should retry survives the trip.
 
 | `error_code` | Means |
 |---|---|
-| `INVALID_REQUEST` | The body did not parse, named an unknown `task`, or failed validation. Detail is echoed — it describes the caller's own payload |
+| `INVALID_REQUEST` | The body did not parse, named an unknown `task`, or failed validation; or (`design`) its composed prompt is over 600,000 characters. Detail is echoed — it describes the caller's own payload |
 | `EMPTY_ARTICLE` | The model produced no usable sections. Retrying is the gateway's decision |
 | `BASELINE_REQUIRED` | A regeneration, or a section draft with `current_fields`, arrived without `generated_baseline` |
 | `INVALID_EDIT_POLICY` | `edit_policy` was neither `preserve` nor `discard` |
-| `MODEL_OUTPUT_INVALID` | `campaign_email`, `talk_track`, `customer_message` and `review_reply` only: the model's answer failed a shape check (an empty part, a subject on more than one line, an HTML tag, a control character, a review reply over 4,000 characters or 4,096 UTF-8 bytes), or the model never called the emit tool. The message names the check and never quotes the model. The answer also carries `usage`, the tokens the attempt spent (both calls when the forced retry ran) |
+| `MODEL_OUTPUT_INVALID` | `campaign_email`, `talk_track`, `customer_message`, `review_reply` and `design` only: the model's answer failed a shape check (an empty part, a subject on more than one line, an HTML tag, a control character, a review reply over 4,000 characters or 4,096 UTF-8 bytes), or the model never called the emit tool. The message names the check and never quotes the model. The answer also carries `usage`, the tokens the attempt spent (both calls when the forced retry ran) |
 | `GENERATION_FAILED` | Anything unexpected. **The message is deliberately uninformative** — the gateway relays this body onward and a failure can carry fragments of tenant-authored context. The traceback stays in the runtime logs |
 
 An error is `{error_code, message}`. `MODEL_OUTPUT_INVALID` adds a third key,
 `usage` (the same `TokenUsage` shape as a success's), and so does
-`GENERATION_FAILED` from `campaign_email`, `talk_track`, `customer_message` or `review_reply` when the forced retry
-raised after a billed first call; every other error answer is those two keys
+`GENERATION_FAILED` from `campaign_email`, `talk_track`, `customer_message`, `review_reply` or `design` when a
+billed call ended with no answer (the forced retry raised, or, for `design`, no call answered with the tool); every other error answer is those two keys
 and nothing else.
 
 A success carries `title`, `sections`, `slots`, `similarity`, `regeneration`

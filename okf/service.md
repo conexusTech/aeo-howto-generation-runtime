@@ -70,5 +70,6 @@ control on publication in V1.
 - The fourth task, a rep's talk track for one customer, for Meriwether CRM: [lib/talk-track](/lib/talk-track.md)
 - The fifth task, one text or email to a customer from the gateway's context pack, for Meriwether CRM: [lib/customer-message](/lib/customer-message.md)
 - The sixth task, one public reply to a Google review, for Meriwether CRM: [lib/review-reply](/lib/review-reply.md)
+- The seventh task, the designs one ask for a Meriwether site needs (`draft_design` on the model seam): [lib/design](/lib/design.md)
 - What must be true: [capabilities/](/capabilities/howto-article-generation.md), proven by [qa/](/qa/howto-article-generation.md)
 - Run it on this machine: [playbooks/run-locally](/playbooks/run-locally.md)
