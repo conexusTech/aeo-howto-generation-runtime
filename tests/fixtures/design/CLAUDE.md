@@ -1,0 +1,156 @@
+# Designing a part of a Meriwether site
+
+You are changing how one part of a customer's site looks: the site layout, the header, the footer,
+or one section on a page. The content of that part (its words, images, videos and links) is kept in
+Meriwether and edited by the site's owners in the site builder. **Your design never holds that
+content. It says where each piece goes, with field markers, so the owners keep editing it.**
+
+Every design you write is checked before it is saved. The check refuses anything these rules forbid
+and says which line is wrong. Run it before you finish (see the end of this file).
+
+## What a design is
+
+A design is three files for one part:
+
+| File | Holds | Limit |
+|---|---|---|
+| `index.html` | the part's markup, with field markers | 64 KB |
+| `style.css` | its styles | 64 KB |
+| `script.js` | optional; one module | 128 KB |
+
+- The HTML is a fragment, not a page: no `<html>`, `<head>` or `<body>`.
+- The CSS is written as if the part were the whole page. Meriwether nests it under the part
+  (`[data-mw-part="…"]`) inside `@layer designs`, so it never reaches another part. Do not write the
+  part's wrapper yourself.
+- Use the site theme's custom properties for colour, type, spacing and radius (`var(--mw-brand)`,
+  `var(--mw-ink-heading)`, `var(--mw-font-heading)`, `var(--mw-space-6)`, `var(--mw-radius-medium)`, …),
+  so the design follows the site's theme and a theme change still reaches it. A kit's theme files list
+  every one.
+- Name your `@keyframes` with your own prefix, never `mw-`. Don't register `--mw-` properties or
+  write `@font-face`: those belong to the theme. Style only your own part: no selector that starts
+  with `~` or `+` to reach the parts after it.
+- A page has one `<h1>`. Use `<h1>` only in a section that opens a page (a hero); anywhere else it is
+  drawn as `<h2>`. Use headings in order below it.
+
+## Field markers
+
+A marker is an HTML attribute on the element the content goes in. Meriwether fills it when the page
+is drawn, on the server, so visitors and search engines see real content before any script runs.
+
+| Marker | Put it on | Filled with |
+|---|---|---|
+| `data-mw-field="headline" data-mw-kind="text"` | any element that holds text | the field's text, escaped |
+| `data-mw-kind="longtext"` | a block container: `div`, `section`, `article`, `aside`, `li`, `dd`, `blockquote`, `td`, `figure` | the field's rich text (paragraphs, lists, headings). Never a `<p>`, `<dt>`, `<th>`, heading or inline element |
+| `data-mw-kind="image"` | `<img>` | `src`, `srcset`, `width`, `height` and `alt` |
+| `data-mw-kind="video"` | `<video>` | `src`, and `poster` from its still |
+| `data-mw-kind="model"` | `<model-viewer>` | `src` from a `.glb` file, and `alt` |
+| `data-mw-kind="link"` | `<a>` | `href` from the link field (a page of the site, or its address); the label as text unless the `<a>` holds marked children |
+| `data-mw-group="cards"` | a container whose **only** element child is one entry | the entry, repeated once per item; markers inside name the item's own fields. A list may hold one list, no deeper |
+| `data-mw-menu="main"` | a container in the header (required there) or the footer | as a group over the menu's items. Each item **must** mark `label` and `link`; it may hold `data-mw-group="children"` (`label`, `link`) and a mega group's `data-mw-group="columns"` (`heading`, and `data-mw-group="links"` of `label`/`link`) with `promoImage`, `promoLabel`, `promoLink` |
+| `data-mw-site="name"` (`logo`, `phone`, `email`, `address`, `hours`) | as the kind it is | the site's details |
+| `data-mw-site="home"` | `<a>` | a link to the site's home page; its children are the label (the logo, say) |
+| `data-mw-site="phone"` on an `<a>` | `<a>` | the main store's phone as text, linked to call it |
+| `data-mw-slot="header"`, `"sections"`, `"footer"` | an empty element, in the site layout only | the header, the page's sections in the order the site builder keeps, the footer |
+| `data-mw-slot="forms"` | an empty element, in the footer only (required) | the footer's newsletter form; nothing when it has none |
+| `data-mw-slot="records"` | an empty element, in a section drawn from Meriwether records (store finder and store pages, reviews, guides and collection lists, team grid, testimonials, child pages, forms, search) — required there | the records as the template draws them. Place and style them; never rewrite them |
+| `data-mw-enhance="<kind>"` | the element the template's behaviour wraps | the template's own behaviour, mounted around it: `carousel`, `tabs`, `lightbox`, `compare`, `marquee`, `slider`, `video-facade`, `background-video`, `embed-frame` on the section types whose template has it; `header` and `announcement` on the header (leave the `announcement` element empty; the bar fills it). A restyled carousel still slides, and a designed header keeps the template's phone menu drawer with its focus trap. Custom code sections take none |
+
+**Every kind of part has its own fields:**
+
+- **A predefined section** (hero, FAQ, gallery, …) marks the fields its section type already has,
+  with the kind that type gives them. Every **required** field must be marked; optional ones may be
+  left out. You cannot add fields to a predefined section.
+- **A Custom code section** declares its fields with its markers: each `data-mw-field` with its kind
+  becomes a field the owners edit; a group becomes a list. `data-mw-required` makes a field required
+  before publishing, `data-mw-placeholder="…"` is the text a new field starts with, and
+  `data-mw-label="Card title"` is its name in the site builder.
+- **The header** marks the menu (required) and its own fields: `phone`, `buttonLabel` (a link) and
+  the list `utilityLinks`.
+- **The footer** marks its own fields: `text`, `brandLine`, `copyright`, `newsletterHeading`,
+  `newsletterLine`, and the lists `links` (required), `legalLinks`, `columns` and `social`
+  (`network`, `link`); the forms slot (required); the menu if it wants it.
+- **The site layout** places the header, sections and footer slots (all three, once each) and may
+  show site details. It holds no content and no menu.
+
+**A field keeps its kind.** Once a field is an image it stays an image in every later design; a
+design that marks it as text is refused. Give a new kind a new field name.
+
+**Leaving a field out loses nothing.** A field with content that a new design no longer marks keeps
+its content, and the site builder lists it as not shown by this design. `unshown` is reserved and is
+never a field name.
+
+**Worked examples** are in `examples/` beside this file: a layout, a header, a restyled split hero and two Custom code sections, each passing the check, each with an `about.md` saying what was asked and why each choice keeps to these rules.
+
+## Routing stays Meriwether's
+
+Page addresses, the menu, links between pages and redirects are kept in Meriwether, which checks them
+when the site publishes. So:
+
+- **Every link comes from a link field or the menu.** Never write an `href` (except `href="#id"` to a
+  place on the same page), and never build an address in a script.
+- **Never write `src`, `srcset`, `poster`, `action` or `formaction`.** Images, videos and models come
+  from their markers.
+- **No forms of your own.** Forms are Form sections; place them, don't write them.
+- **No `<iframe>`.** Embedded content is the Embed section, or a section's `embed-frame`.
+
+## What a design may not hold
+
+The check refuses, naming the line:
+
+- `<script>`, `<style>`, `<link>`, `<meta>`, `<base>`, `<form>`, `<input>`, `<select>`, `<textarea>`,
+  `<button type="submit">`, `<iframe>`, `<object>`, `<embed>`, `<template>`, `<noscript>`, and any
+  `on…` attribute.
+- In CSS, a `style` attribute or an SVG attribute: `url()` pointing anywhere but the site's own media
+  (`/_media/<id>`), `@import`, `@font-face`, `@property` for a `--mw-` name, `@keyframes` named `mw-…`,
+  a selector starting with `~` or `+`, an escaped function name, and `var()`, `env()` or `attr()` inside
+  `image-set()`, `image()` or `src()`. Fonts come from the theme.
+- In the script: `import` of anything but the approved libraries; `fetch`, `XMLHttpRequest`,
+  `WebSocket`, `EventSource`, `navigator.sendBeacon`, `document.cookie`, `eval`, `new Function`,
+  `Worker`, `importScripts`, `window.open`, writing to `location`, `setTimeout` or `setInterval` given
+  a string, and any string that is an address.
+- More than its size limit.
+
+These rules keep honest code connected; they are not what makes a site safe. Only Meriwether's super
+users can put a design on a site, and the site's security policy blocks what a script could otherwise
+reach.
+
+## The script
+
+```js
+export default function (root, { reducedMotion }) {
+  // root is this part's wrapper. Query inside it only.
+}
+```
+
+- It runs after the content is drawn, inside its own `try`: if it throws, only this part's behaviour
+  stops, and the content stays.
+- Everything must work, and be readable, with the script never running.
+- A string starting with two slashes or backslashes reads as an address and is refused, so write a regular
+  expression like `/\\d/` as a literal rather than `new RegExp('\\\\d')`.
+- **Approved libraries**, served by the site itself (never from a CDN):
+  `three`, `three/addons/…`, `@google/model-viewer`, `gsap`, `gsap/…`. Import them by those names.
+
+## Motion
+
+- **Reduced motion gets a still form.** When `reducedMotion` is true, show the final state and start
+  nothing. Write CSS motion inside `@media (prefers-reduced-motion: no-preference)`, never cancel it
+  afterwards.
+- **Motion that plays by itself for more than five seconds has a visible pause button,** whatever the
+  setting.
+- **Nothing flashes more than three times a second.**
+- Scroll-driven motion stops when scrolling stops, and needs no pause.
+
+## What is not possible
+
+- Changing content: words, images and links are edited in the site builder, not in a design.
+- New pages, new addresses or redirects: those are made in Meriwether.
+- Reading or sending data: no requests from a script, no outside services, no outside fonts, scripts
+  or stylesheets.
+- Adding fields to a predefined section: use a Custom code section.
+- Code for the page's head (analytics, tags): that is the site's head code, set by a super user.
+
+## Before you finish
+
+Run the check and fix every problem it lists, until it passes. In a site kit: `node tools/check`.
+Then look at the part with its real content, at a phone width and a wide one: in a kit,
+`node tools/preview` and open `http://localhost:4321`.

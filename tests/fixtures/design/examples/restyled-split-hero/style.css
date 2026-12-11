@@ -1,0 +1,184 @@
+/* The section around this design gives its background and its space above and below. */
+.split {
+  display: grid;
+  gap: var(--mw-space-12);
+  align-items: center;
+  max-width: var(--mw-container-width);
+  margin-inline: auto;
+  padding-inline: var(--mw-gutter);
+}
+
+.split__copy {
+  display: grid;
+  gap: var(--mw-space-8);
+  justify-items: start;
+}
+
+/* A field the owners left empty takes no room: a button needs both its link and its words. */
+.split__eyebrow:empty,
+.split__subhead:empty,
+.split__bullets:not(:has(li)),
+.split__button:not([href]),
+.split__button:has(> span:empty),
+.split__actions:not(:has(> [href])),
+.split__media:not(:has(img[src])) {
+  display: none;
+}
+
+.split__eyebrow {
+  margin: 0;
+  font-size: var(--mw-size-label);
+  font-weight: var(--mw-weight-strong);
+  text-transform: uppercase;
+  color: var(--mw-ink-accent);
+}
+
+/* Oversized: half again the theme's h1, in its heading font, so a theme change still reaches it. */
+.split__headline {
+  margin: 0;
+  font-family: var(--mw-font-heading);
+  font-weight: var(--mw-weight-heading);
+  font-size: calc(var(--mw-size-h1) * 1.5);
+  line-height: var(--mw-leading-heading);
+  color: var(--mw-ink-heading);
+  text-wrap: balance;
+  overflow-wrap: break-word;
+}
+
+.split__subhead {
+  margin: 0;
+  max-width: 40ch;
+  font-size: var(--mw-size-lead);
+  line-height: var(--mw-leading-body);
+  color: var(--mw-ink-muted);
+}
+
+.split__bullets {
+  display: grid;
+  gap: var(--mw-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.split__bullets li {
+  display: flex;
+  gap: var(--mw-space-4);
+}
+
+/* A tick in the band's accent ink, drawn with two borders. */
+.split__bullets li::before {
+  content: '';
+  flex: none;
+  width: var(--mw-space-3);
+  height: var(--mw-space-6);
+  margin-top: var(--mw-space-1);
+  border-inline-end: var(--mw-border-width) solid var(--mw-ink-accent);
+  border-block-end: var(--mw-border-width) solid var(--mw-ink-accent);
+  rotate: 45deg;
+}
+
+.split__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mw-space-6);
+}
+
+.split__button {
+  display: inline-block;
+  padding: var(--mw-space-6) var(--mw-space-10);
+  border: var(--mw-border-width) solid transparent;
+  border-radius: var(--mw-radius-small);
+  font-weight: var(--mw-weight-strong);
+  line-height: var(--mw-leading-button);
+  text-decoration: none;
+}
+
+/* Hover says each colour again: the site's link hover colour would otherwise take the text. */
+.split__button--primary,
+.split__button--primary:hover {
+  background: var(--mw-ink-button, var(--mw-action));
+  color: var(--mw-ink-button-text, var(--mw-action-text));
+}
+
+.split__button--primary:hover {
+  background: var(--mw-ink-button-hover, var(--mw-action-hover));
+}
+
+.split__button--secondary,
+.split__button--secondary:hover {
+  border-color: currentColor;
+  color: var(--mw-ink-link, var(--mw-link));
+}
+
+.split__button--secondary:hover {
+  text-decoration: underline;
+}
+
+.split__button:focus-visible {
+  outline: var(--mw-focus-width) solid var(--mw-ring, var(--mw-focus));
+  outline-offset: var(--mw-focus-offset);
+}
+
+/*
+ * Duotone in the theme's colours: the photo in greys, multiplied onto a pale
+ * tint of the brand colour (its highlights), with the brand colour itself
+ * lifting its shadows. Every tone between takes the colour.
+ */
+.split__media {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  margin: 0;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--mw-radius-large);
+  background: color-mix(in srgb, var(--mw-brand) 22%, var(--mw-surface));
+}
+
+.split__image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: grayscale(1) contrast(1.1);
+  mix-blend-mode: multiply;
+}
+
+/* Above the photo: its filter makes it a layer of its own, painted over anything before it. */
+.split__media::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background: var(--mw-brand);
+  mix-blend-mode: lighten;
+  pointer-events: none;
+}
+
+/* Split from 900px: the words on one side, the photo on the other, taller. */
+@media (min-width: 56.25rem) {
+  .split {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    gap: var(--mw-space-15);
+    padding-inline: var(--mw-gutter-wide);
+  }
+
+  .split:not(:has(img[src])) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .split__media {
+    aspect-ratio: 4 / 5;
+  }
+}
+
+/* The section's variant, chosen in the site builder: Image left puts the photo first. */
+@media (min-width: 56.25rem) {
+  [data-variant='image-left'] & .split {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  }
+
+  [data-variant='image-left'] & .split__media {
+    order: -1;
+  }
+}

@@ -1,0 +1,138 @@
+/* The section around this design gives its background and its space above and below. */
+.turn {
+  display: grid;
+  gap: var(--mw-space-12);
+  align-items: center;
+  max-width: var(--mw-container-width);
+  margin-inline: auto;
+  padding-inline: var(--mw-gutter);
+}
+
+.turn__copy {
+  display: grid;
+  gap: var(--mw-space-8);
+  justify-items: start;
+}
+
+.turn__headline {
+  margin: 0;
+  font-family: var(--mw-font-heading);
+  font-weight: var(--mw-weight-heading);
+  font-size: var(--mw-size-h1);
+  line-height: var(--mw-leading-heading);
+  color: var(--mw-ink-heading);
+  text-wrap: balance;
+}
+
+.turn__text {
+  max-width: 44ch;
+  font-size: var(--mw-size-lead);
+}
+
+.turn__text > :first-child {
+  margin-top: 0;
+}
+
+.turn__text > :last-child {
+  margin-bottom: 0;
+}
+
+.turn__button {
+  display: inline-block;
+  padding: var(--mw-space-6) var(--mw-space-10);
+  border-radius: var(--mw-radius-small);
+  background: var(--mw-ink-button, var(--mw-action));
+  color: var(--mw-ink-button-text, var(--mw-action-text));
+  font-weight: var(--mw-weight-strong);
+  line-height: var(--mw-leading-button);
+  text-decoration: none;
+}
+
+.turn__button:hover {
+  background: var(--mw-ink-button-hover, var(--mw-action-hover));
+  color: var(--mw-ink-button-text, var(--mw-action-text));
+}
+
+.turn__button:not([href]),
+.turn__button:empty {
+  display: none;
+}
+
+/*
+ * The stage: the still image, with the model laid over it. Until the model has
+ * loaded (and always, with no script), the still is what shows.
+ */
+.turn__stage {
+  position: relative;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--mw-radius-large);
+  background: var(--mw-surface);
+}
+
+.turn__stage:not(:has(img[src], model-viewer[src])) {
+  display: none;
+}
+
+.turn__still,
+.turn__model {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.turn__still {
+  object-fit: contain;
+}
+
+.turn__model {
+  --poster-color: transparent;
+}
+
+.turn__model:not(:defined) {
+  display: none;
+}
+
+.turn__stage[data-ready] .turn__still {
+  visibility: hidden;
+}
+
+.turn__pause {
+  position: absolute;
+  inset-block-end: var(--mw-space-6);
+  inset-inline-end: var(--mw-space-6);
+  padding: var(--mw-space-3) var(--mw-space-6);
+  border: var(--mw-border-width) solid var(--mw-border);
+  border-radius: var(--mw-radius-small);
+  background: var(--mw-surface);
+  color: var(--mw-text);
+  font: inherit;
+  font-size: var(--mw-size-small);
+  font-weight: var(--mw-weight-strong);
+  cursor: pointer;
+}
+
+.turn__pause[hidden] {
+  display: none;
+}
+
+.turn__button:focus-visible {
+  outline: var(--mw-focus-width) solid var(--mw-ring, var(--mw-focus));
+  outline-offset: var(--mw-focus-offset);
+}
+
+/* The pause button sits on the stage's surface colour, whatever band the section is on. */
+.turn__pause:focus-visible {
+  outline: var(--mw-focus-width) solid var(--mw-focus);
+  outline-offset: var(--mw-focus-offset);
+}
+
+/* Side by side from 900px: the words on the left, the model on the right. */
+@media (min-width: 56.25rem) {
+  .turn {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--mw-space-15);
+    padding-inline: var(--mw-gutter-wide);
+  }
+}

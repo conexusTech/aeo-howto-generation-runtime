@@ -1,0 +1,148 @@
+/* The section around this design gives its background and its space above and below. */
+.timeline {
+  max-width: 48rem;
+  margin-inline: auto;
+  padding-inline: var(--mw-gutter);
+}
+
+.timeline__heading {
+  margin: 0 0 var(--mw-space-14);
+  font-family: var(--mw-font-heading);
+  font-weight: var(--mw-weight-heading);
+  font-size: var(--mw-size-h2);
+  line-height: var(--mw-leading-heading);
+  color: var(--mw-ink-heading);
+}
+
+.timeline__heading:empty {
+  display: none;
+}
+
+/*
+ * The line runs down the left of the milestones. Its track is a faint line;
+ * the fill above it is drawn whole, and is grown as the visitor reads only
+ * where the browser can tie it to scrolling and the visitor has not asked for
+ * less motion (below).
+ */
+.timeline__track {
+  position: relative;
+}
+
+.timeline__track::before,
+.timeline__fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  /* Centred on --mw-space-6, where each milestone's mark sits. */
+  left: calc(var(--mw-space-6) - var(--mw-space-2) / 2);
+  width: var(--mw-space-2);
+  border-radius: var(--mw-radius-small);
+}
+
+.timeline__track::before {
+  content: '';
+  background: color-mix(in srgb, var(--mw-ink-heading) 20%, transparent);
+}
+
+.timeline__fill {
+  background: var(--mw-ink-heading);
+  transform-origin: top;
+}
+
+.timeline__list {
+  display: grid;
+  gap: var(--mw-space-14);
+  margin: 0;
+  padding: 0 0 0 var(--mw-space-14);
+  list-style: none;
+}
+
+.milestone {
+  position: relative;
+}
+
+/* Each milestone's mark on the line, level with its year. */
+.milestone::before {
+  content: '';
+  position: absolute;
+  top: 0.4em;
+  left: calc(var(--mw-space-6) - var(--mw-space-14) - var(--mw-space-8) / 2);
+  width: var(--mw-space-8);
+  height: var(--mw-space-8);
+  border-radius: 50%;
+  background: var(--mw-ink-heading);
+}
+
+.milestone__year {
+  margin: 0 0 var(--mw-space-2);
+  font-size: var(--mw-size-small);
+  font-weight: var(--mw-weight-strong);
+  color: var(--mw-ink-accent);
+}
+
+.milestone__body {
+  display: grid;
+  gap: var(--mw-space-8);
+}
+
+.milestone__title {
+  margin: 0 0 var(--mw-space-4);
+  font-family: var(--mw-font-heading);
+  font-weight: var(--mw-weight-heading);
+  font-size: var(--mw-size-h3);
+  line-height: var(--mw-leading-heading);
+  color: var(--mw-ink-heading);
+}
+
+.milestone__story > :first-child {
+  margin-top: 0;
+}
+
+.milestone__story > :last-child {
+  margin-bottom: 0;
+}
+
+.milestone__image {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--mw-radius-medium);
+}
+
+/* The photo is optional: without one, the words take the whole width. */
+.milestone__image:not([src]) {
+  display: none;
+}
+
+@media (min-width: 56.25rem) {
+  .milestone__body:has(img[src]) {
+    grid-template-columns: minmax(0, 1fr) 15rem;
+    align-items: start;
+  }
+}
+
+/*
+ * Scroll-driven: the fill's own view timeline, from the moment the list's top
+ * reaches the middle of the screen to the moment its bottom does, so the end
+ * of the fill is always where the visitor is reading. It moves only while the
+ * page scrolls, so it needs no pause.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .timeline__fill {
+      animation: timeline-fill linear both;
+      animation-timeline: view();
+      animation-range: cover 50vh cover calc(100% - 50vh);
+    }
+  }
+}
+
+@keyframes timeline-fill {
+  from {
+    transform: scaleY(0);
+  }
+
+  to {
+    transform: scaleY(1);
+  }
+}

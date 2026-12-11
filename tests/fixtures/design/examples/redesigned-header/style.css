@@ -1,0 +1,370 @@
+/*
+ * The header lays itself out by its own width (the `mh` container), not the
+ * screen's, so it works full width across the top and in a narrow rail beside
+ * the page. Three forms:
+ *   - narrow: the logo and a Menu button opening a drawer with everything in it;
+ *   - wide (from 1100px of header, once the script has run): utility links
+ *     above, the logo left, the menu centred, the phone and the button right;
+ *   - rail (a narrow header on a wide screen): one column, every link shown.
+ * The announcement bar above it is drawn by Meriwether in its marked element.
+ */
+.mh {
+  container: mh / inline-size;
+  border-block-end: var(--mw-border-width) solid var(--mw-border);
+  background: var(--mw-background);
+  color: var(--mw-text);
+  font-family: var(--mw-font-body);
+}
+
+.mh a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.mh a:hover {
+  color: var(--mw-link-hover);
+  text-decoration: underline;
+}
+
+.mh :focus-visible {
+  outline: var(--mw-focus-width) solid var(--mw-focus);
+  outline-offset: var(--mw-focus-offset);
+}
+
+.mh ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/*
+ * Whatever the site has not set takes no room: an empty list, panel or heading,
+ * and a phone, button or promotion without both its link and its words.
+ */
+.mh ul:not(:has(li)),
+.mh__panel:not(:has(a[href])),
+.mh__heading:empty,
+.mh__phone:not([href]),
+.mh__phone:empty,
+.mh__button:not([href]),
+.mh__button:empty,
+.mh__promo:not([href]),
+.mh__promo:has(> span:empty),
+.mh__promo-image:not([src]) {
+  display: none;
+}
+
+.mh__hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ── Narrow: the logo and the drawer ─────────────────────────────────────── */
+
+.mh__bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mw-space-8);
+  max-width: var(--mw-container-width);
+  margin-inline: auto;
+  padding: var(--mw-space-6) var(--mw-gutter);
+}
+
+.mh__home {
+  display: block;
+  flex: none;
+}
+
+.mh__logo {
+  display: block;
+  width: auto;
+  height: auto;
+  max-height: var(--mw-space-14);
+}
+
+.mh__utility,
+.mh__nav,
+.mh__actions,
+.mh__expand {
+  display: none;
+}
+
+.mh__toggle {
+  display: inline-block;
+  padding: var(--mw-space-4) var(--mw-space-8);
+  border: var(--mw-border-width) solid var(--mw-border);
+  border-radius: var(--mw-radius-small);
+  font-weight: var(--mw-weight-strong);
+  list-style: none;
+  cursor: pointer;
+}
+
+.mh__toggle::-webkit-details-marker {
+  display: none;
+}
+
+.mh__sheet {
+  position: absolute;
+  z-index: 10;
+  inset-inline: 0;
+  top: 100%;
+  display: grid;
+  gap: var(--mw-space-12);
+  max-height: 75vh;
+  overflow-y: auto;
+  padding: var(--mw-space-10) var(--mw-gutter);
+  border-block: var(--mw-border-width) solid var(--mw-border);
+  background: var(--mw-background);
+  box-shadow: var(--mw-shadow);
+}
+
+.mh__menu {
+  display: grid;
+  gap: var(--mw-space-8);
+}
+
+.mh__top {
+  font-weight: var(--mw-weight-strong);
+}
+
+/* In the drawer and the rail a group's links are always shown, under its name. */
+.mh__panel {
+  display: grid;
+  gap: var(--mw-space-6);
+  margin-top: var(--mw-space-4);
+  padding-inline-start: var(--mw-space-8);
+}
+
+.mh__children,
+.mh__column ul,
+.mh__sheet-utility {
+  display: grid;
+  gap: var(--mw-space-3);
+}
+
+.mh__columns {
+  display: grid;
+  gap: var(--mw-space-8);
+}
+
+.mh__heading {
+  margin: 0 0 var(--mw-space-3);
+  font-size: var(--mw-size-label);
+  font-weight: var(--mw-weight-strong);
+  text-transform: uppercase;
+  color: var(--mw-muted);
+}
+
+.mh__promo {
+  display: grid;
+  gap: var(--mw-space-4);
+  max-width: 16rem;
+  font-weight: var(--mw-weight-strong);
+}
+
+.mh__promo-image {
+  width: 100%;
+  height: auto;
+  border-radius: var(--mw-radius-medium);
+}
+
+.mh__sheet-actions {
+  display: grid;
+  gap: var(--mw-space-6);
+  justify-items: start;
+}
+
+.mh__phone {
+  margin: 0;
+  font-weight: var(--mw-weight-strong);
+  white-space: nowrap;
+}
+
+.mh .mh__button {
+  display: inline-block;
+  padding: var(--mw-space-5) var(--mw-space-9);
+  border-radius: var(--mw-radius-small);
+  background: var(--mw-action);
+  color: var(--mw-action-text);
+  font-weight: var(--mw-weight-strong);
+  line-height: var(--mw-leading-button);
+  text-decoration: none;
+}
+
+.mh .mh__button:hover {
+  background: var(--mw-action-hover);
+  color: var(--mw-action-text);
+}
+
+/* ── Wide: one bar, the menu centred ─────────────────────────────────────── */
+
+/*
+ * Only once the script has run (it marks the header `data-enhanced`): the bar's
+ * menu opens a group by its button, which the script shows. Until then, and
+ * wherever script does not run, the header keeps its narrow form, whose drawer
+ * works with none.
+ */
+@container mh (min-width: 68.75rem) {
+  .mh[data-enhanced] .mh__utility {
+    display: block;
+    background: var(--mw-surface);
+    font-size: var(--mw-size-small);
+  }
+
+  .mh[data-enhanced] .mh__utility ul {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--mw-space-2) var(--mw-space-10);
+    max-width: var(--mw-container-width);
+    margin-inline: auto;
+    padding: var(--mw-space-3) var(--mw-gutter-wide);
+  }
+
+  .mh[data-enhanced] .mh__utility a {
+    color: var(--mw-link);
+  }
+
+  .mh[data-enhanced] .mh__bar {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    padding: var(--mw-space-8) var(--mw-gutter-wide);
+  }
+
+  .mh[data-enhanced] .mh__drawer {
+    display: none;
+  }
+
+  .mh[data-enhanced] .mh__nav {
+    position: relative;
+    display: block;
+  }
+
+  .mh[data-enhanced] .mh__actions {
+    display: flex;
+    align-items: center;
+    justify-self: end;
+    gap: var(--mw-space-10);
+  }
+
+  .mh[data-enhanced] .mh__nav .mh__menu {
+    display: flex;
+    gap: var(--mw-space-4);
+  }
+
+  .mh[data-enhanced] .mh__nav .mh__item {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+
+  /* A mega group's panel is placed under the whole menu, not under its own item. */
+  .mh[data-enhanced] .mh__nav .mh__item:has(.mh__column) {
+    position: static;
+  }
+
+  .mh[data-enhanced] .mh__nav .mh__top {
+    padding: var(--mw-space-4) var(--mw-space-2) var(--mw-space-4) var(--mw-space-6);
+  }
+
+  .mh[data-enhanced] .mh__nav .mh__expand:not([hidden]) {
+    display: inline-grid;
+    place-items: center;
+    width: var(--mw-space-12);
+    height: var(--mw-space-12);
+    padding: 0;
+    border: 0;
+    border-radius: var(--mw-radius-small);
+    background: none;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .mh[data-enhanced] .mh__expand::before {
+    content: '';
+    width: var(--mw-space-4);
+    height: var(--mw-space-4);
+    border-inline-end: var(--mw-border-width) solid;
+    border-block-end: var(--mw-border-width) solid;
+    rotate: 45deg;
+    translate: 0 -25%;
+  }
+
+  .mh[data-enhanced] .mh__expand[aria-expanded='true']::before {
+    rotate: 225deg;
+    translate: 0 25%;
+  }
+
+  .mh[data-enhanced] .mh__nav .mh__panel {
+    position: absolute;
+    z-index: 10;
+    top: 100%;
+    left: 50%;
+    display: none;
+    width: max-content;
+    max-width: calc(100cqi - 2 * var(--mw-gutter-wide));
+    margin: 0;
+    padding: var(--mw-space-10);
+    border: var(--mw-border-width) solid var(--mw-border);
+    border-radius: var(--mw-radius-medium);
+    background: var(--mw-background);
+    box-shadow: var(--mw-shadow);
+    translate: -50% 0;
+  }
+
+  /* Hover opens a group too, until Escape dismisses it; the script clears that when the pointer leaves. */
+  .mh[data-enhanced] .mh__nav .mh__item:is(:hover:not([data-dismissed]), [data-open]):has(.mh__panel a[href]) > .mh__panel {
+    display: flex;
+    align-items: start;
+    gap: var(--mw-space-12);
+  }
+
+  .mh[data-enhanced] .mh__nav .mh__columns {
+    display: flex;
+    gap: var(--mw-space-12);
+  }
+}
+
+/* ── Rail: a narrow header on a wide screen, every link in one column ─────── */
+
+@media (min-width: 68.75rem) {
+  @container mh (max-width: 30rem) {
+    .mh__bar {
+      display: grid;
+      justify-items: start;
+      gap: var(--mw-space-12);
+      padding-block: var(--mw-space-12);
+    }
+
+    .mh__drawer {
+      display: none;
+    }
+
+    .mh__nav {
+      display: block;
+    }
+
+    .mh__actions {
+      display: grid;
+      justify-items: start;
+      gap: var(--mw-space-6);
+    }
+
+    .mh__utility {
+      display: block;
+      font-size: var(--mw-size-small);
+    }
+
+    .mh__utility ul {
+      display: grid;
+      gap: var(--mw-space-3);
+      padding: var(--mw-space-10) var(--mw-gutter) 0;
+    }
+  }
+}

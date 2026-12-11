@@ -1,0 +1,81 @@
+/*
+ * Phones and narrow screens: one column, in reading order. The header, then the
+ * site's name and phone on a slim band, then the sections, then the footer.
+ */
+.frame {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    'rail'
+    'main'
+    'footer';
+  min-height: 100dvh;
+  background: var(--mw-background);
+  color: var(--mw-text);
+}
+
+.frame__rail {
+  grid-area: rail;
+}
+
+.frame__sections {
+  grid-area: main;
+  min-width: 0;
+}
+
+.frame__footer {
+  grid-area: footer;
+}
+
+.frame__contact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mw-space-2) var(--mw-space-6);
+  margin: 0;
+  padding: var(--mw-space-4) var(--mw-gutter);
+  background: var(--mw-surface);
+  font-size: var(--mw-size-small);
+}
+
+.frame__name {
+  font-weight: var(--mw-weight-strong);
+  color: var(--mw-brand);
+}
+
+/* A detail the site has not set takes no room, nor does the band when it has neither. */
+.frame__contact > :empty,
+.frame__contact:not(:has(> :not(:empty))) {
+  display: none;
+}
+
+/*
+ * From 1100px: the header in a rail down the left that stays in view while the
+ * page scrolls beside it, one section under another as Meriwether draws them,
+ * and the footer under both, full width.
+ */
+@media (min-width: 68.75rem) {
+  .frame {
+    grid-template-columns: 18rem minmax(0, 1fr);
+    grid-template-areas:
+      'rail main'
+      'footer footer';
+    grid-template-rows: 1fr auto;
+  }
+
+  .frame__rail {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    display: flex;
+    flex-direction: column;
+    max-height: 100dvh;
+    overflow-y: auto;
+    border-inline-end: var(--mw-border-width) solid var(--mw-border);
+  }
+
+  .frame__contact {
+    flex-direction: column;
+    margin-top: auto;
+    padding: var(--mw-space-10) var(--mw-gutter);
+  }
+}
