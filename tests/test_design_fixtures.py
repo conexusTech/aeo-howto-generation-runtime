@@ -61,7 +61,7 @@ def test_each_stub_answer_is_the_contract_with_its_audit(name: str) -> None:
     recording = _load(name)
     response = DesignResponse.model_validate(recording["response"])
     assert response.audit.model_id == "stub"
-    assert response.audit.prompt_version == "design-1"
+    assert response.audit.prompt_version == "design-2"
     assert response.audit.organization_id == recording["request"]["organization_id"]
 
 

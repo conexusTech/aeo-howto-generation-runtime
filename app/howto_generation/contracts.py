@@ -1370,8 +1370,9 @@ MAX_DESIGN_NOTE_CHARS = 1000
 #: Which part a design is for. A section is a predefined type or Custom code.
 DesignPartKind = Literal["layout", "header", "footer", "section"]
 #: A field as a design sees it: shown as a kind, a list (`group`), or a
-#: setting a design never shows (a variant).
-DesignFieldKind = Literal["text", "longtext", "image", "video", "model", "link", "group", "setting"]
+#: setting a design never shows (a variant). `date` and `icon` are a
+#: predefined section's date and icon fields; Custom code may declare a date.
+DesignFieldKind = Literal["text", "longtext", "image", "video", "model", "link", "date", "icon", "group", "setting"]
 #: A group may hold one more group (a menu's columns of links), no deeper.
 _MAX_FIELD_DEPTH = 3
 

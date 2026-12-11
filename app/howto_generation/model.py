@@ -971,9 +971,9 @@ def _marked(field: DesignField, *, custom: bool, every: bool, depth: int = 0) ->
     """One field as markup, empty: Meriwether fills it. `every` marks every
     field of a list's entry, else only its required ones. A Custom code field
     keeps its label and required flag; an optional text field outside a list
-    gets a placeholder (its own, else its label or key), so it starts as
-    words saying what belongs there and never as copy, and a required one
-    starts empty for its owner to write."""
+    gets a placeholder (its own, else its label or key), a hint the site
+    builder shows while the field is empty and never copy, and a required one
+    takes none."""
     pad = "  " * (depth + 1)
     if field.kind == "setting":
         return []
@@ -997,6 +997,8 @@ def _marked(field: DesignField, *, custom: bool, every: bool, depth: int = 0) ->
         "video": f"<video {marks}></video>",
         "model": f"<model-viewer {marks}></model-viewer>",
         "link": f"<a {marks}></a>",
+        "date": f"<time {marks}></time>",
+        "icon": f"<span {marks}></span>",
     }[field.kind]
     return [pad + element]
 
@@ -1021,10 +1023,11 @@ _STUB_CSS = ".stub { display: grid; gap: var(--mw-space-4); }\n.stub img { width
 
 def _minimal_design(part: DesignPart | None) -> tuple[str, str]:
     """A minimal valid design for one part: the layout's three slots; the
-    header's menu and required fields; the footer's forms slot and required
-    fields; every field of a section, with a predefined section's records
-    slot and each enhancer its template mounts, wrapped around them (Custom
-    code takes none); `None` is a new Custom code section."""
+    header's menu and required fields, inside its `header` enhancer; the
+    footer's forms slot and required fields; every field of a section, with a
+    predefined section's records slot and each enhancer its template mounts,
+    wrapped around them (Custom code takes none); `None` is a new Custom code
+    section."""
     if part is None or part.part == "section":
         custom = part is None or part.template == "custom_code"
         fields = _STUB_NEW_FIELDS if part is None or (custom and not part.fields) else part.fields
@@ -1039,7 +1042,8 @@ def _minimal_design(part: DesignPart | None) -> tuple[str, str]:
         return "\n".join(['<div class="stub">', *slots, "</div>", ""]), ".stub { display: grid; }\n"
     lines = [line for f in part.fields if f.required for line in _marked(f, custom=False, every=False)]
     if part.part == "header":
-        lines = _STUB_MENU + lines
+        # The header's own enhancer is required; the announcement only if the bar is shown.
+        lines = ['  <div data-mw-enhance="header">', *("  " + line for line in _STUB_MENU + lines), "  </div>"]
     else:
         lines.append('  <div data-mw-slot="forms"></div>')
     return "\n".join(['<div class="stub">', *lines, "</div>", ""]), _STUB_CSS

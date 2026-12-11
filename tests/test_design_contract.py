@@ -209,6 +209,16 @@ class TestTheRequest:
         assert req.parts[3].fields[3].fields[0].key == "text"
         assert req.theme["--mw-brand"] == "#1d4ed8"
 
+    @pytest.mark.parametrize(
+        "kind", ["text", "longtext", "image", "video", "model", "link", "date", "icon", "group", "setting"]
+    )
+    def test_every_field_kind_parses(self, kind: str) -> None:
+        field = {"key": "k", "kind": kind, "required": False}
+        assert request(parts=[hero_part(fields=[field])]).parts[0].fields[0].kind == kind
+
+    def test_an_unknown_field_kind_is_refused(self) -> None:
+        _refused(payload(parts=[hero_part(fields=[{"key": "k", "kind": "colour"}])]), "kind")
+
     def test_an_ask_for_a_new_section_alone_parses_with_no_part_in_scope(self) -> None:
         assert request(parts=[]).parts == []
 

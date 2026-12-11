@@ -15,8 +15,8 @@ has a mark on the line beside its year.
 
 ## Rule by rule
 
-- **Fields.** Declared by the markers, listed below: the heading (with a placeholder, so a new
-  section starts with words marked "Needs copy"), and the list `milestones`, whose entry is the one
+- **Fields.** Declared by the markers, listed below: the heading (with a placeholder, the hint the
+  site builder shows while it is empty), and the list `milestones`, whose entry is the one
   `<li>` inside it. In each entry `year` and `title` are required before publishing; `body` is long
   text on a `<div>` (the rich text may hold paragraphs and lists, which a `<p>` cannot); `image` is
   optional, and an entry without one gives its words the whole width.

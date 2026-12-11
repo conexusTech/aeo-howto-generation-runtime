@@ -34,7 +34,7 @@ from dataclasses import dataclass
 from app.howto_generation import plain_text
 from app.howto_generation.contracts import DesignExample, DesignRequest
 
-PROMPT_VERSION = "design-1"
+PROMPT_VERSION = "design-2"
 TOOL_NAME = "emit_designs"
 #: Random bytes in the nonce: 32 hex characters, unguessable by the data.
 NONCE_BYTES = 16
@@ -100,8 +100,9 @@ WHAT YOU DRAFT.
   page's sections (0 is first), with a short name for the site builder.
 - A predefined section marks only the fields its fields list, every required
   one, each with the kind given, never a setting. Keep the records slot when
-  records is true, and keep each enhancer it has on the element that
-  behaviour wraps.
+  records is true, and mark every enhancer it has on the element that
+  behaviour wraps (a header's announcement only if it shows the bar): one
+  left out is refused.
 - A field keeps its kind: a field the current design marks as an image stays
   an image. Give a new kind a new field name.
 - Colours, type, spacing and radius come from the theme's properties, read
@@ -113,9 +114,11 @@ The words, images, videos and links a visitor sees are the site's content,
 kept in fields and edited by the owners. A design never holds them: it marks
 where each goes. Existing content stays in its fields. For the text and
 long text fields a Custom code design declares outside a list: A field that
-is not data-mw-required carries data-mw-placeholder, the words the ask gives
-for it or else a few words saying what belongs there. A required field
-starts empty, with no placeholder: its owner writes it before publishing. Never invent a fact, a name, a number, a price or a
+is not data-mw-required carries data-mw-placeholder, a hint the site builder
+shows while the field is empty (never content: every new field starts
+empty): the words the ask gives for it or else a few words saying what
+belongs there. A required field takes no placeholder: its owner writes it
+before publishing. Never invent a fact, a name, a number, a price or a
 claim about the business. The names of controls, as the worked examples have
 them (a Menu button, a Pause turning button), are not copy.
 

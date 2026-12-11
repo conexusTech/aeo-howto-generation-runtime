@@ -18,8 +18,8 @@ faces the visitor only while nothing has turned it: before it loads, and with re
 
 - **Fields.** Declared by the markers, listed below, each named with `data-mw-label`: the headline
   (an `<h1>`, as the section opens its page; Meriwether draws it as `<h2>` anywhere else) and the
-  button are required before publishing; the text is long text on a `<div>` and starts with
-  a placeholder; the still image and the model are optional, and the stage takes no room with
+  button are required before publishing; the text is long text on a `<div>` and has
+  a placeholder as its hint; the still image and the model are optional, and the stage takes no room with
   neither.
 - **The model.** `data-mw-kind="model"` on `<model-viewer>`, which Meriwether fills with the `.glb`
   file's address and its alt text. The design writes only how it is shown: `camera-orbit` and

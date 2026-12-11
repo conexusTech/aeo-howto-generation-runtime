@@ -38,6 +38,7 @@ from tests.test_design_contract import (
     pages,
     request,
     site_parts,
+    text,
 )
 
 SETTINGS = Settings(HOWTO_GENERATION_MODEL_ID="anthropic.claude-sonnet-5", HOWTO_GENERATION_BUILD_VERSION="")
@@ -150,6 +151,8 @@ class TestAnUnmatchedAsk:
             assert layout.count(f'data-mw-slot="{slot}"') == 1
         header = by_part["header"].html
         assert 'data-mw-menu="main"' in header
+        # The header's own enhancer is required; the announcement only when the bar is shown.
+        assert 'data-mw-enhance="header"' in header and 'data-mw-enhance="announcement"' not in header
         assert {f["key"] for f in fields_of(header)} == {"label", "link"}
         footer = by_part["footer"].html
         assert 'data-mw-slot="forms"' in footer
@@ -169,6 +172,16 @@ class TestAnUnmatchedAsk:
             "image": "image",
         }
         assert 'data-mw-group="bullets"' in by_part["section"].html
+
+    def test_a_date_and_an_icon_are_marked_with_their_own_kinds(self) -> None:
+        fields = [
+            text("heading", required=True),
+            {"key": "endsOn", "kind": "date", "required": False},
+            {"key": "icon", "kind": "icon", "required": False},
+        ]
+        html = drafted(ask=self.ASK, parts=[hero_part(template="offer_card", fields=fields)]).parts[0].html
+        assert '<time data-mw-field="endsOn" data-mw-kind="date"></time>' in html
+        assert '<span data-mw-field="icon" data-mw-kind="icon"></span>' in html
 
     def test_a_records_section_keeps_its_records_slot(self) -> None:
         part = hero_part(template="testimonials", fields=[], records=True, enhancers=["slider"])

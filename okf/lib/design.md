@@ -57,7 +57,7 @@ lines of model text, each at most 1,000 characters, cut rather than refused.
 `parts` is empty only for a **decline**, an ask the rules make impossible (new
 pages, forms, outside services), with why in `notes`. `audit` is
 `{model_id, prompt_version, build_version, organization_id}`, `prompt_version`
-`design-1`.
+`design-2`.
 
 ## The prompt
 
@@ -67,15 +67,17 @@ own files, so instructions, and byte-stable for every request under the same
 rules. The instructions, pinned by sha256 under `PROMPT_VERSION`, say: draft
 only the parts in scope; a new section is Custom code, placed on a sent page; a
 predefined section marks only its type's fields, every required one, and keeps
-its records slot and enhancers; a field keeps its kind; colours and type from
+its records slot and marks every enhancer its template mounts (one left out is
+refused); a field keeps its kind; colours and type from
 the theme; picked media only by its id; decline what the rules make impossible;
 when revising, change only what the ask says and fix every reason. The gateway
 runs the check; the model cannot run tools or a preview.
 
 **It writes no copy.** Content stays in fields. In a Custom code design, a text
 field outside a list that is not `data-mw-required` carries
-`data-mw-placeholder` (the ask's words for it, or what belongs there); a
-required one starts empty for its owner to write.
+`data-mw-placeholder`, a hint the site builder shows while the field is empty
+(the ask's words for it, or what belongs there; never content); a required one
+takes none and starts empty for its owner to write.
 
 The volatile half names the data's nonce. The user turn carries the ask, the
 parts, pages, theme, media, previous reasons and waiting draft as one JSON
@@ -110,8 +112,12 @@ the part in scope it designs (a Custom code example as a new section last on
 the first page when none is in scope), files as sent. Otherwise a minimal
 design per part: the layout's slots, the header's menu, the footer's forms slot
 and required fields, every field of a section with its records slot and
-enhancers, or a new Custom code section. Every stub draft passed the gateway's
-check when run by hand (2026-12-12). **It never copies the ask into a design.**
+enhancers (a date field as a `<time>`, an icon as a `<span>`), or a new Custom
+code section; the header's menu sits inside its required `header` enhancer.
+Every stub draft passed the gateway's check when run by hand (2026-12-12, after
+the date and icon kinds and the required enhancers: all 50 drafts, one per
+template of set 2.3.0, the header, the footer, the layout and the Custom code
+sections). **It never copies the ask into a design.**
 
 ⚠️ **`INVALID_REQUEST` can echo input.** As for every task, the server's
 validation message quotes pydantic's detail, about fifty characters of the

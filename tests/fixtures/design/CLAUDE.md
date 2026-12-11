@@ -44,37 +44,50 @@ is drawn, on the server, so visitors and search engines see real content before 
 | `data-mw-kind="image"` | `<img>` | `src`, `srcset` and `alt`. Give the image its own `width` and `height` (or an `aspect-ratio` in CSS) so the page does not shift as it loads |
 | `data-mw-kind="video"` | `<video>` | `src`, and `poster` from its still |
 | `data-mw-kind="model"` | `<model-viewer>` | `src` from a `.glb` file, and `alt` |
-| `data-mw-kind="link"` | `<a>` | `href` from the link field (a page of the site, or its address); the label as text unless the `<a>` holds marked children |
+| `data-mw-kind="link"` | `<a>` | `href` from the link field (a page of the site, or its address); the label as text unless the `<a>` holds marked children. A link field with no value draws its children without the `<a>`, and nothing when it has none |
+| `data-mw-kind="date"` | `<time>`, or any element that holds text | the date, written as the template writes dates; on a `<time>`, also `datetime="YYYY-MM-DD"` |
+| `data-mw-kind="icon"` | `<span>` | the named icon's SVG, drawn as the template draws icons. Only for a predefined section's icon field |
 | `data-mw-group="cards"` | a container whose **only** element child is one entry | the entry, repeated once per item; markers inside name the item's own fields. A list may hold one list, no deeper |
+| `data-mw-if="image"` | any element | the element and all it holds, drawn only when that field of the same scope (the part, or the list entry it sits in) has a value: text, a file, a link, a list with entries. It does not mark the field, and may sit beside a field marker |
+| `data-mw-count="cards"` | any element | `data-count` with the number of entries in that list of the same scope, and the number as its text when the element is empty. It does not mark the list |
+| `data-mw-alt="name"` beside `data-mw-kind="image"` or `"model"` | the `<img>` or `<model-viewer>` | its text from that text field of the same scope, not the file's own (a logo's name). It marks the field, so a required one is shown. `data-mw-alt=""` leaves it no text, for an image that only decorates |
+| `data-mw-tel` beside `data-mw-kind="text"` | `<a>` | the field's text, linked to call it (`tel:`, its digits and `+`). Write no `href` |
 | `data-mw-menu="main"` | a container in the header (required there) or the footer | as a group over the menu's items. Each item **must** mark `label` and `link`; it may hold `data-mw-group="children"` (`label`, `link`) and a mega group's `data-mw-group="columns"` (`heading`, and `data-mw-group="links"` of `label`/`link`) with `promoImage`, `promoLabel`, `promoLink` |
-| `data-mw-site="name"` (`logo`, `phone`, `email`, `address`, `hours`) | as the kind it is | the site's details |
+| `data-mw-site="name"` (`logo`, `phone`, `email`, `address`, `hours`) | as the kind it is, in the layout, header or footer | the site's details |
 | `data-mw-site="home"` | `<a>` | a link to the site's home page; its children are the label (the logo, say) |
 | `data-mw-site="phone"` on an `<a>` | `<a>` | the main store's phone as text, linked to call it |
+| `data-mw-site="breadcrumbs"` | an empty `<nav>`, in a section or the site layout | the page's trail, as the template draws it |
 | `data-mw-slot="header"`, `"sections"`, `"footer"` | an empty element, in the site layout only | the header, the page's sections in the order the site builder keeps, the footer |
 | `data-mw-slot="forms"` | an empty element, in the footer only (required) | the footer's newsletter form; nothing when it has none |
 | `data-mw-slot="records"` | an empty element, in a section drawn from Meriwether records (store finder and store pages, reviews, guides and collection lists, team grid, testimonials, child pages, forms, search) — required there | the records as the template draws them. Place and style them; never rewrite them |
-| `data-mw-enhance="<kind>"` | the element the template's behaviour wraps | the template's own behaviour, mounted around it: `carousel`, `tabs`, `lightbox`, `compare`, `marquee`, `slider`, `video-facade`, `background-video`, `embed-frame` on the section types whose template has it; `header` and `announcement` on the header (leave the `announcement` element empty; the bar fills it). A restyled carousel still slides, and a designed header keeps the template's phone menu drawer with its focus trap. Custom code sections take none |
+| `data-mw-enhance="<kind>"` | the element the template's behaviour wraps | the template's own behaviour, mounted around it: `carousel`, `tabs`, `lightbox`, `compare`, `marquee`, `slider`, `video-facade`, `background-video`, `embed-frame` on the section types whose template has it; `header` and `announcement` on the header (leave the `announcement` element empty; the bar fills it). A restyled carousel still slides, and a designed header keeps the template's phone menu drawer with its focus trap. **Mark every enhancer the part's template mounts**, and `header` on the header (`announcement` only if you show the bar): one left out is refused, because its behaviour would be lost. Custom code sections take none |
 
 **Every kind of part has its own fields:**
 
 - **A predefined section** (hero, FAQ, gallery, …) marks the fields its section type already has,
-  with the kind that type gives them. Every **required** field must be marked; optional ones may be
-  left out. You cannot add fields to a predefined section.
+  with the kind that type gives them (an offer's end date is a `date`, a feature's icon an `icon`).
+  Every **required** field must be marked; optional ones may be left out. You cannot add fields to a
+  predefined section.
 - **A Custom code section** declares its fields with its markers: each `data-mw-field` with its kind
   becomes a field the owners edit; a group becomes a list. `data-mw-required` makes a field required
-  before publishing, `data-mw-placeholder="…"` is the text a new optional field starts with (a required field starts
-  empty, because its owner must write it before publishing; it takes no placeholder), and
-  `data-mw-label="Card title"` is its name in the site builder.
-- **The header** marks the menu (required) and its own fields: `phone`, `buttonLabel` (a link) and
-  the list `utilityLinks`.
+  before publishing, `data-mw-placeholder="…"` is a hint the site builder shows in an optional field while it is
+  empty (never content: every new field starts empty, and a required field takes no placeholder), and
+  `data-mw-label="Card title"` is its name in the site builder. It may declare a `date`; an icon
+  field belongs to predefined sections, so use an image.
+- **The header** marks the menu (required) and its own fields: `phone` (on an `<a data-mw-tel>` to
+  call it), `buttonLabel` (a link) and the list `utilityLinks`.
 - **The footer** marks its own fields: `text`, `brandLine`, `copyright`, `newsletterHeading`,
   `newsletterLine`, and the lists `links` (required), `legalLinks`, `columns` and `social`
   (`network`, `link`); the forms slot (required); the menu if it wants it.
 - **The site layout** places the header, sections and footer slots (all three, once each) and may
-  show site details. It holds no content and no menu.
+  show site details and the page's breadcrumbs. It holds no content and no menu.
 
 **A field keeps its kind.** Once a field is an image it stays an image in every later design; a
 design that marks it as text is refused. Give a new kind a new field name.
+
+**Draw nothing empty.** An optional field may have no value. Put `data-mw-if` on the wrapper that
+exists only for it (an image's frame, a call to action's bar), so a section without it draws no empty
+box. A link with no value already unwraps.
 
 **Leaving a field out loses nothing.** A field with content that a new design no longer marks keeps
 its content, and the site builder lists it as not shown by this design. `unshown` is reserved and is
