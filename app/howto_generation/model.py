@@ -1025,7 +1025,7 @@ def _minimal_design(part: DesignPart | None) -> tuple[str, str]:
     """A minimal valid design for one part: the layout's three slots; the
     header's menu and required fields, inside its `header` enhancer; the
     footer's forms slot and required fields; every field of a section, with a
-    predefined section's records slot and each enhancer its template mounts,
+    predefined section's records slot and each enhancer its variant mounts,
     wrapped around them (Custom code takes none); `None` is a new Custom code
     section."""
     if part is None or part.part == "section":

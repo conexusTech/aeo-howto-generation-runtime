@@ -33,7 +33,7 @@ Request:
 | `ask` | The super user's words, 1–4,000 characters |
 | `rules` | The design rules file, up to 64 KB of UTF-8 |
 | `examples` | At most twelve worked examples: `name`, `part`, `template` (a section's type), `about` (up to 32 KB), `html`, `css`, `js` |
-| `parts` | At most forty parts in scope: `part` (`layout`, `header`, `footer`, `section`), a section's `section_id` and `template`, `name`, `fields` (at most 60 a level, 500 in all, a list inside a list at most), `enhancers`, `records`, and `current`, **required**: its design now, or the template's generated one |
+| `parts` | At most forty parts in scope: `part` (`layout`, `header`, `footer`, `section`), a section's `section_id` and `template`, `name`, `fields` (at most 60 a level, 500 in all, a list inside a list at most), `enhancers` (a section's are its variant's), `records`, and `current`, **required**: its design now, or the template's generated one |
 | `pages` | At most 100 pages, each with its sections in order, for placing a new section |
 | `theme` | At most 300 `--mw-` custom properties and their values |
 | `media` | At most forty picked media files: `id`, `kind`, `alt`, `name` |
@@ -74,8 +74,9 @@ own files, so instructions, and byte-stable for every request under the same
 rules. The instructions, pinned by sha256 under `PROMPT_VERSION`, say: draft
 only the parts in scope; a new section is Custom code, placed on a sent page; a
 predefined section marks only its type's fields, every required one, and keeps
-its records slot and marks every enhancer its template mounts (one left out is
-refused); a field keeps its kind; colours and type from
+its records slot and marks every enhancer its variant mounts (one left out is
+refused), and never marks a setting as a field (it may read one with
+`data-mw-setting` where the rules allow); a field keeps its kind; colours and type from
 the theme; picked media only by its id; decline what the rules make impossible;
 when revising, change only what the ask says, fix every reason, and give a
 page's new sections whole or not at all. The gateway
@@ -124,10 +125,12 @@ enhancers (a date field as a `<time>`, an icon as a `<span>`), or a new Custom
 code section; the header's menu sits inside its required `header` enhancer.
 A page it adds a new section to gets the waiting draft's new sections there
 back first, as they are, so it keeps the page-by-page rule.
-Every stub draft passed the gateway's check when run by hand (2026-12-12, after
-the date and icon kinds and the required enhancers: all 50 drafts, one per
-template of set 2.3.0, the header, the footer, the layout and the Custom code
-sections). **It never copies the ask into a design.**
+Every stub draft passed the gateway's check when run by hand (2026-12-12, with
+the rules at sha256 `7910b323…` and per-variant enhancers: all 79 drafts, built
+from the parts the gateway's own `wirePart` sends for every template of set
+2.3.0 in every variant, the header, the footer and the layout, plus a new Custom
+code section, one declaring a date, and a revision adding to a page that held a
+waiting new section; each checked for its own variant). **It never copies the ask into a design.**
 
 ⚠️ **`INVALID_REQUEST` can echo input.** As for every task, the server's
 validation message quotes pydantic's detail, about fifty characters of the

@@ -76,7 +76,7 @@ The object's keys:
 - parts: the parts you may change, each with part (layout, header, footer or
   section), a section's section_id, template (its section type; custom_code
   is a Custom code section) and name, its fields (key, kind, required, and a
-  list's entry fields), the enhancers its template mounts, records (true when
+  list's entry fields), the enhancers its variant mounts, records (true when
   it draws Meriwether records and needs the records slot), and current: the
   design it has now, which you start from.
 - pages: the site's pages, each with its sections in order, for placing a
@@ -99,10 +99,11 @@ WHAT YOU DRAFT.
   code section: place it on a page from pages, at its position among that
   page's sections (0 is first), with a short name for the site builder.
 - A predefined section marks only the fields its fields list, every required
-  one, each with the kind given, never a setting. Keep the records slot when
-  records is true, and mark every enhancer it has on the element that
-  behaviour wraps (a header's announcement only if it shows the bar): one
-  left out is refused.
+  one, each with the kind given. A setting is never marked as a field: where
+  the rules allow, a design reads one with data-mw-setting, or leaves it.
+  Keep the records slot when records is true, and mark every enhancer it has
+  on the element that behaviour wraps (a header's announcement only if it
+  shows the bar): one left out is refused.
 - A field keeps its kind: a field the current design marks as an image stays
   an image. Give a new kind a new field name.
 - Colours, type, spacing and radius come from the theme's properties, read

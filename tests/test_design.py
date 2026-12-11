@@ -79,7 +79,7 @@ def sentinel_request() -> Any:
 SYSTEM_PINS = {
     "design-1": "5e117415721fa5a8fd25fa0dc1fef83e0adc795a1332d41824a10d2851d00928",
     "design-2": "e3a16ab548ab30943fbcab991bd93669e836bc64b3d4128b6691fd2fc66b0557",
-    "design-3": "33a4c1182fe25ca1a8d24b2f6d34e0526192a811d3a59724f11bb336787f067b",
+    "design-3": "7cd048bfd764ce9bc38b658db69e1b87fe0cbfb595758da79605970d78dbbb8c",
 }
 
 
@@ -152,6 +152,12 @@ class TestThePrompt:
         system = " ".join(design_prompt.SYSTEM.split())
         assert "mark every enhancer it has" in system and "one left out is refused" in system
         assert "a header's announcement only if it shows the bar" in system
+
+    def test_the_enhancers_sent_are_the_variants_and_a_setting_is_read_never_marked(self) -> None:
+        system = " ".join(design_prompt.SYSTEM.split())
+        assert "the enhancers its variant mounts" in system
+        assert "A setting is never marked as a field" in system and "data-mw-setting" in system
+        assert "never a setting." not in system
 
     def test_the_rules_say_the_gateway_checks_and_how_to_decline(self) -> None:
         system = " ".join(design_prompt.SYSTEM.split())

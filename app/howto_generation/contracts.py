@@ -1477,7 +1477,8 @@ class DesignPart(BaseModel):
     #: The section's name in the site builder: tenant text.
     name: _Name | None = None
     fields: list[DesignField] = Field(default_factory=list, max_length=MAX_DESIGN_FIELDS)
-    #: The behaviours its template mounts (`carousel`, `header`, ...).
+    #: The behaviours its variant mounts (`carousel`, `header`, ...): the
+    #: gateway sends a section's for the variant it is in.
     enhancers: list[Annotated[str, Field(pattern=r"^[a-z][a-z-]{0,39}$")]] = Field(
         default_factory=list, max_length=12
     )
