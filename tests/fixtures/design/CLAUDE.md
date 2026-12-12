@@ -32,6 +32,10 @@ A design is three files for one part:
 - A page has one `<h1>`. Use `<h1>` only in a section that opens a page (a hero); anywhere else it is
   drawn as `<h2>`. An `<h1>` inside a repeated group (a slider's slides) is drawn as `<h1>` only in
   the first entry, and as `<h2>` in the rest. Use headings in order below it.
+- A design holds at **1440, 1024 and 390 px** wide: nothing overflows, overlaps or is cut off at any
+  of them.
+- A button or a link never wraps mid-label: keep its words on one line (`white-space: nowrap`, and
+  room for it), and let the row of buttons wrap instead.
 
 ## Field markers
 
@@ -75,8 +79,9 @@ is drawn, on the server, so visitors and search engines see real content before 
   becomes a field the owners edit; a group becomes a list. `data-mw-required` makes a field required
   before publishing, `data-mw-placeholder="…"` is a hint the site builder shows in an optional field while it is
   empty (never content: every new field starts empty, and a required field takes no placeholder), and
-  `data-mw-label="Card title"` is its name in the site builder. It may declare a `date`; an icon
-  field belongs to predefined sections, so use an image.
+  `data-mw-label="Card title"` is its name in the site builder. It may declare a `date`. An icon
+  field belongs to predefined sections: draw an icon as an image field (a file from the site's
+  library) or as inline SVG in the design, never an icon field.
 - **The header** marks the menu (required) and its own fields: `phone` (on an `<a data-mw-tel>` to
   call it), `buttonLabel` (a link) and the list `utilityLinks`.
 - **The footer** marks its own fields: `text`, `brandLine`, `copyright`, `newsletterHeading`,
@@ -169,5 +174,5 @@ export default function (root, { reducedMotion }) {
 ## Before you finish
 
 Run the check and fix every problem it lists, until it passes. In a site kit: `node tools/check`.
-Then look at the part with its real content, at a phone width and a wide one: in a kit,
+Then look at the part with its real content at 1440, 1024 and 390 px: in a kit,
 `node tools/preview` and open `http://localhost:4321`.
