@@ -408,6 +408,9 @@ def _bedrock_with(
             answer = queue.pop(0)
         if isinstance(answer, Exception):
             raise answer
+        if callable(answer):
+            # A provider that answers late: the call waits inside the opening.
+            answer = answer()
         opened = _Stream(answer, on_event, after)
         streams.append(opened)
         try:
@@ -565,10 +568,11 @@ class TestAStoppedCall:
         control = CallControl()
         bedrock, _, _ = _bedrock_with([_tool(PART)], on_event=lambda event: seen.append(control.spent))
         bedrock.draft_design_part(prompt=_part_prompt(), control=control)
-        # Each event's usage is read after it arrives: nothing before the
-        # first, then the input reported and the output estimated, then the
-        # provider's own count once `message_delta` arrived.
-        assert seen[0] == DesignUsage()
+        # Each event's usage is read after it arrives: nothing counted before
+        # the first but marked estimated (the call is open), then the input
+        # reported and the output estimated, then the provider's own count
+        # once `message_delta` arrived.
+        assert seen[0] == DesignUsage(estimated=True)
         assert seen[1] == DesignUsage(input_tokens=7, output_tokens=1, estimated=True)
         assert all(u.estimated and u.input_tokens == 7 for u in seen[1:-1])
         assert control.spent == DesignUsage(input_tokens=7, output_tokens=3)
@@ -616,6 +620,42 @@ class TestAStoppedCall:
         counted = -(-_streamed(_tool(PART)) // model_module.STREAMED_CHARS_PER_TOKEN)
         assert result.usage == DesignUsage(input_tokens=14, output_tokens=3 + counted, estimated=True)
         assert result.model_dump(mode="json")["usage"]["estimated"] is True
+
+    def test_a_call_with_no_outcome_after_the_grace_marks_the_draft_estimated(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Fix 2, item 1: the part's request is still waiting for the provider
+        # (no event yet) past the deadline and the grace. Its input may be
+        # billed, so the answer's usage is a lower bound, marked.
+        monkeypatch.setattr(design, "_deadline", lambda req, settings: time.monotonic() + 0.3)
+        monkeypatch.setattr(design, "STOP_GRACE_SECONDS", 0.1)
+        release = threading.Event()
+
+        def late() -> Any:
+            release.wait(5)
+            return _tool(PART)
+
+        bedrock, _, _ = _bedrock_with([_tool(PLAN, PLAN_TOOL), late])
+        try:
+            result = design.handle(request(), model=bedrock, settings=SETTINGS)
+        finally:
+            release.set()
+        assert isinstance(result, ErrorResponse) and result.error_code == "TIMED_OUT"
+        assert result.usage == DesignUsage(input_tokens=7, output_tokens=3, estimated=True)
+
+    def test_a_call_the_provider_reported_is_not_estimated_and_its_retry_is_until_reported(self) -> None:
+        seen: list[DesignUsage] = []
+        control = CallControl()
+        starts: list[Any] = []
+
+        def at_the_retrys_start(event: Any) -> None:
+            starts.extend([event] if event.type == "message_start" else [])
+            if len(starts) == 2 and event.type == "message_start":
+                seen.append(control.spent)
+
+        bedrock, _, _ = _bedrock_with([_prose(), _tool(PLAN, PLAN_TOOL)], on_event=at_the_retrys_start)
+        bedrock.plan_design(prompt=design_prompt.compose_plan(request()), control=control)
+        # Opened on the first call's reported usage, marked until it reports.
+        assert seen == [DesignUsage(input_tokens=7, output_tokens=3, estimated=True)]
+        assert control.spent == DesignUsage(input_tokens=14, output_tokens=6)
 
     def test_a_stop_during_the_forced_retry_is_a_stop_not_a_failure(self) -> None:
         # S1: the retry's own stop is raised as it is, never turned into

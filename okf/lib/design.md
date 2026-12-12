@@ -93,8 +93,9 @@ a new section where none can go), with why in `notes`. `audit` is
 usage summed. Every design `usage`, the total's and each call's, success or
 failure, carries **`estimated`**: false when every call's output is the
 provider's own count, true when a call was stopped before the provider
-reported its output and that output was estimated from what it had streamed
-(see the model calls, below). The gateway records an estimated figure as a
+reported its output and that output was estimated from what it had streamed,
+or when a call still had no outcome after the grace (it may have been billed
+for input nobody saw reported; see the model calls, below). The gateway records an estimated figure as a
 **lower bound**.
 
 ## The flow: plan, then parts in parallel
@@ -228,7 +229,10 @@ from the characters streamed so far (text, thinking and partial tool JSON) at
 `STREAMED_CHARS_PER_TOKEN` (4) characters a token, never below the provider's
 count, and marks it `estimated`. Four is English prose; markup and JSON run
 nearer three, and thinking the API summarises or omits never streams in full,
-so the estimate is a lower bound. A billed call that ends with no answer raises `ModelCallFailed` carrying
+so the estimate is a lower bound. `spent` is marked `estimated` from the
+moment a call opens, before any event, until the provider reports: a call
+still waiting for the provider after the grace may have been billed for its
+input, so the draft's usage carries the mark. A billed call that ends with no answer raises `ModelCallFailed` carrying
 the usage, answered `GENERATION_FAILED` with it.
 
 ⚠️ **The SDK's own retries stay on, and can bill input nobody records.** Up

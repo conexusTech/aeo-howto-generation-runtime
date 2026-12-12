@@ -253,8 +253,9 @@ class TokenUsage(BaseModel):
 class DesignUsage(TokenUsage):
     """A design draft's usage (B1): `estimated` is true when a call was
     stopped before the provider reported its output, which is then counted
-    from what the call streamed (`model.STREAMED_CHARS_PER_TOKEN`) and is a
-    lower bound. A sum is estimated when any part of it is."""
+    from what the call streamed (`model.STREAMED_CHARS_PER_TOKEN`), or still
+    had no outcome after the grace; in practice a lower bound. A sum is
+    estimated when any part of it is."""
 
     estimated: bool = False
 

@@ -140,7 +140,9 @@ class CallControl:
     `stop` asks the call to stop: it is read between streamed events, and the
     stream is closed so the model stops generating. `deadline`
     (`time.monotonic()`) bounds each request's wait for the provider. `spent`
-    is what the call has spent so far, kept current as it streams (B1): the
+    is what the call has spent so far, kept current as it streams (B1),
+    marked `estimated` from the moment the call opens until the provider
+    reports (a call with no outcome after the grace stays marked): the
     input as the provider reported it when the stream began, and the output
     the provider reports only in its last event (`message_delta`), so until
     then it is ESTIMATED from the characters streamed so far
@@ -1903,6 +1905,7 @@ class BedrockChatModel(ChatModel):
         wanted = tool["name"] if len(offered) > 1 else None
         if control is not None and control.stop.is_set():
             raise ModelCallStopped(label, control.spent)
+        _opening(control)
 
         # 🔴 STREAMED, not `messages.create`, and this is not a preference.
         #
@@ -1974,6 +1977,7 @@ class BedrockChatModel(ChatModel):
             if control is not None and control.stop.is_set():
                 # Told to stop while the first answer was read: no retry.
                 raise ModelCallStopped(label, control.spent)
+            _opening(control)
             try:
                 with self._client.messages.stream(
                     model=self._model_id,
@@ -2247,6 +2251,14 @@ def _so_far(snapshot: Any, chars: int, reported: bool) -> DesignUsage:
         return DesignUsage(**usage)
     usage["output_tokens"] = max(usage["output_tokens"], -(-chars // STREAMED_CHARS_PER_TOKEN))
     return DesignUsage(**usage, estimated=True)
+
+
+def _opening(control: CallControl | None) -> None:
+    """Marks `control.spent` estimated as a call opens: a call with no
+    outcome after the grace may still have been billed, so its usage is a
+    lower bound until the provider reports (`_read` clears the mark)."""
+    if control is not None:
+        control.spent = DesignUsage(estimated=True) + control.spent
 
 
 def _read(stream: Any, control: CallControl | None, before: TokenUsage, label: str) -> Any:
