@@ -129,7 +129,8 @@ def build_request(name: str) -> dict[str, Any]:
         )
         return payload(ask=ask, parts=[])
     if name == "new-sections-unavailable":
-        return payload(ask="Add a timeline section under the hero.", parts=[hero_part()], can_add_sections=False)
+        ask = "Add a new section under the hero with a timeline of our history."
+        return payload(ask=ask, parts=[hero_part()], can_add_sections=False)
     footer = site_parts()[2]
     if name == "deadline":
         return payload(ask="Make it calmer.", parts=[hero_part(), footer], timeout_seconds=480)

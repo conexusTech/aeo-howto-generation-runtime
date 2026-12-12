@@ -126,9 +126,14 @@ gateway records the spend as a lower bound rather than as nothing. With the defa
 ## New sections where none can go (D8)
 
 When `can_add_sections` is false, an ask that **plainly** asks for new sections
-(`add a … section`, `new sections`, `an extra section`; not `add space between
-sections`) answers `NEW_SECTIONS_UNAVAILABLE` with no model call and no
-`usage`. An ask the pattern misses reaches the plan, which is told the site
+answers `NEW_SECTIONS_UNAVAILABLE` with no model call and no `usage`. Plainly
+means a verb and a count (`add two sections`, `add a new section`, `insert a
+section with …`, `make a section for …`) or `a new section` however it is
+asked (`an extra section`, `two new sections`), with nothing between the count
+and `section` but `new`, `extra`, `additional` or `more`, and no noun after it.
+So `add a hero section background`, `the additional services section`, `add
+more section spacing` and `add a section divider` are restyles and go to the
+plan; so does `add a timeline section`, which the plan then refuses. An ask the pattern misses reaches the plan, which is told the site
 takes no new section; a plan that still chooses one answers
 `NEW_SECTIONS_UNAVAILABLE` with the plan's usage. The gateway shows
 "This site's template doesn't support new sections yet."

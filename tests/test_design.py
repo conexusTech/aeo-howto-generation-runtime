@@ -726,13 +726,19 @@ class TestNewSectionsUnavailable:
     @pytest.mark.parametrize(
         "ask",
         [
-            "Add a timeline section under the hero.",
-            "add a new section about our team",
-            "Add two FAQ sections",
+            # A verb and a count (S3).
+            "add two sections under the hero",
+            "Add a new section about our team",
             "Insert a section with our awards",
             "Create another section like the hero",
-            "I want an extra section for reviews",
             "add more sections",
+            "Add 3 new sections.",
+            "Make a section for our awards",
+            "Add a section telling our story year by year",
+            # "A new section", however it is asked.
+            "I want an extra section for reviews",
+            "We need a new section.",
+            "Could we have two new sections at the end?",
         ],
     )
     def test_an_ask_plainly_for_new_sections_is_refused_with_no_model_call(self, ask: str) -> None:
@@ -752,6 +758,19 @@ class TestNewSectionsUnavailable:
             "Make the sections calmer",
             "Restyle the hero section",
             "Give each section a new background",
+            # False positives of the kind the review found (S3): a word between the verb and
+            # "section" made any restyle an ask for a new section.
+            "Restyle the additional services section",
+            "Make the extra info section darker",
+            "Add more section spacing",
+            "Add a hero section background image",
+            "Add some section dividers",
+            # A verb, a count and "section" that name a part of one.
+            "Add a section divider under the hero",
+            "Make one section darker",
+            "Make a section stand out",
+            # Missed on purpose: the plan's own refusal catches it, with its usage.
+            "Add a timeline section under the hero.",
         ],
     )
     def test_an_ask_that_does_not_plainly_ask_for_one_goes_to_the_plan(self, ask: str) -> None:
