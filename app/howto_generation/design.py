@@ -99,22 +99,24 @@ _PART_KEYS = frozenset({"html", "css", "js", "description", "content"})
 _COUNT = r"(?:a|an|another|one|two|three|four|five|six|some|more|several|\d+)"
 #: What may follow "section" in an ask for one: the end, a stop, or a word
 #: saying where it goes or what it holds; never another noun, so "a section
-#: divider" is no ask for a section.
+#: divider" is no ask for a section, and never "of", so "a section of white
+#: space" is none either.
 _AFTER = (
     r"(?=\s*(?:$|[.,;:!?)]|(?:for|about|with|on|under|above|below|after|before|between|to|that|which|where"
     r"|showing|listing|telling|featuring|describing|explaining|introducing|highlighting|presenting|covering"
-    r"|like|called|named|at|in|near|and|of)\b))"
+    r"|like|called|named|at|in|near|and)\b))"
 )
 #: An ask that plainly asks for new sections (D8, S3): a verb and a count
 #: ("add two sections", "add a new section", "make a section for ..."), or
-#: "a new section" however it is asked. Nothing may stand between the count
+#: "a new section" however it is asked. "Include" is no such verb: what a
+#: part includes is a part of it. Nothing may stand between the count
 #: and "section" but new, extra, additional or more, so "add a hero section
 #: background" and "the additional services section" are restyles. Bounded
 #: input (the ask is at most 4,000 characters) and no nested quantifier. It
 #: only saves a plan call: an ask it misses ("add a timeline section") still
 #: meets the plan's own refusal.
 _ASKS_FOR_NEW_SECTIONS = re.compile(
-    rf"\b(?:add|insert|create|include|build)\s+{_COUNT}\s+(?:(?:new|extra|additional|more)\s+)?sections?\b{_AFTER}"
+    rf"\b(?:add|insert|create|build)\s+{_COUNT}\s+(?:(?:new|extra|additional|more)\s+)?sections?\b{_AFTER}"
     rf"|\bmake\s+{_COUNT}\s+(?:(?:new|extra|additional)\s+)?sections?\s+for\b"
     rf"|\b{_COUNT}\s+(?:new|extra|additional)\s+sections?\b{_AFTER}",
     re.IGNORECASE,

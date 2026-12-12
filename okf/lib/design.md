@@ -155,10 +155,11 @@ answers `NEW_SECTIONS_UNAVAILABLE` with no model call and no `usage`. Plainly
 means a verb and a count (`add two sections`, `add a new section`, `insert a
 section with …`, `make a section for …`) or `a new section` however it is
 asked (`an extra section`, `two new sections`), with nothing between the count
-and `section` but `new`, `extra`, `additional` or `more`, and no noun after it.
-So `add a hero section background`, `the additional services section`, `add
-more section spacing` and `add a section divider` are restyles and go to the
-plan; so does `add a timeline section`, which the plan then refuses. An ask the pattern misses reaches the plan, which is told the site
+and `section` but `new`, `extra`, `additional` or `more`, and no noun or `of`
+after it. So `add a hero section background`, `the additional services
+section`, `add more section spacing`, `add a section divider`, `add a section
+of white space` and `give the hero an extra section of padding` are restyles
+and go to the plan, and so is anything a part should `include`; so does `add a timeline section`, which the plan then refuses. An ask the pattern misses reaches the plan, which is told the site
 takes no new section; a plan that still chooses one answers
 `NEW_SECTIONS_UNAVAILABLE` with the plan's usage. The gateway shows
 "This site's template doesn't support new sections yet."

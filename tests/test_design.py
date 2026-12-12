@@ -887,6 +887,12 @@ class TestNewSectionsUnavailable:
             "Add a section divider under the hero",
             "Make one section darker",
             "Make a section stand out",
+            # Fix 2, NIT1: "include" asks for a part of one, and "a section of"
+            # names a stretch of a section, not a new one.
+            "Make sure the footer columns include a section for opening hours",
+            "Include a section of the menu in the header",
+            "Give the hero an extra section of padding",
+            "Add a section of white space above the footer",
             # Missed on purpose: the plan's own refusal catches it, with its usage.
             "Add a timeline section under the hero.",
         ],
