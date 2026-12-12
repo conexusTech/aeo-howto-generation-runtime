@@ -430,7 +430,8 @@ def handle(request: DesignRequest, *, model: ChatModel, settings: Settings) -> D
         if not plan.parts:
             return _answer(draft, plan, [], audit_model, settings)
 
-        stable = design_prompt.stable_half(request, design_prompt.PART_SYSTEM)
+        # The plan's own cached half: the parts read the cache the plan wrote.
+        stable = plan_prompt.stable
         prompts = [design_prompt.compose_part(request, t, direction=plan.direction, stable=stable) for t in plan.parts]
         too_big = next((p for p in prompts if p.size() > MAX_DESIGN_PROMPT_CHARS), None)
         if too_big is not None:

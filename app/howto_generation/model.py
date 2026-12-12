@@ -1475,8 +1475,9 @@ REVIEW_REPLY_EFFORT = "low"
 _DESIGN_PLAN_TOOL: dict[str, Any] = {
     "name": DESIGN_PLAN_TOOL_NAME,
     "description": (
-        "Emit the plan. Call this exactly once, with every part you chose; it is the only way the "
-        "plan is delivered. Do not reply in prose instead; prose is discarded."
+        "Emit the plan, when you are asked to plan a change. Call this exactly once, with every part "
+        "you chose; it is the only way the plan is delivered. Do not reply in prose instead; prose is "
+        "discarded."
     ),
     "input_schema": {
         "type": "object",
@@ -1527,8 +1528,8 @@ _DESIGN_PLAN_TOOL: dict[str, Any] = {
 _DESIGN_PART_TOOL: dict[str, Any] = {
     "name": DESIGN_PART_TOOL_NAME,
     "description": (
-        "Emit the design. Call this exactly once; it is the only way the design is delivered. Do not "
-        "reply in prose instead; prose is discarded."
+        "Emit the design, when you are asked to design one part. Call this exactly once; it is the only "
+        "way the design is delivered. Do not reply in prose instead; prose is discarded."
     ),
     "input_schema": {
         "type": "object",
@@ -1546,6 +1547,12 @@ _DESIGN_PART_TOOL: dict[str, Any] = {
         "additionalProperties": False,
     },
 }
+
+#: Every design call offers BOTH tools, in this order, and is told which to
+#: call (S4). A cached prefix begins with the tools, so a plan offering only
+#: its own tool writes a cache no part call can read; with the same tools and
+#: the same first system block, the plan writes it and every part reads it.
+_DESIGN_TOOLS: list[dict[str, Any]] = [_DESIGN_PLAN_TOOL, _DESIGN_PART_TOOL]
 
 #: Effort for a campaign email: a short, rule-bound note, not an essay.
 #: `output_config.effort` is accepted by the Mantle endpoint (measured on the
@@ -1702,26 +1709,32 @@ class BedrockChatModel(ChatModel):
 
     def plan_design(self, *, prompt: DesignPrompt, control: CallControl) -> DraftedDesign:
         """The plan through `_DESIGN_PLAN_TOOL`, on the article path
-        (`_stream_tool_call`): the task, the rules and the worked examples as
-        the cached system block, the data's code as the second, the data in
-        the user turn; streamed, unforced then one forced retry, stopped by
-        `control`. A model that never calls the tool raises
-        `ModelCallFailed` with the usage spent. Nothing of the model's text
-        is logged."""
+        (`_stream_tool_call`): both design tools offered (`_DESIGN_TOOLS`),
+        the rules and the worked examples as the cached system block, the
+        plan's task and the data's code as the second, the data in the user
+        turn; streamed, unforced then one forced retry, stopped by `control`.
+        A model that never calls the plan's tool raises `ModelCallFailed`
+        with the usage spent. Nothing of the model's text is logged."""
         return self._design_call(prompt, control, tool=_DESIGN_PLAN_TOOL, label="design plan")
 
     def draft_design_part(self, *, prompt: DesignPrompt, control: CallControl) -> DraftedDesign:
-        """One part's design through `_DESIGN_PART_TOOL`, the same way. Every
-        part call of a draft shares the cached half, and each is STREAMED,
-        because its budget is the full `max_tokens` (32000 by default) and
-        the SDK refuses a non-streaming call that could run past ten
-        minutes."""
+        """One part's design through `_DESIGN_PART_TOOL`, the same way, with
+        the same tools and the same cached block as the plan, so it reads the
+        cache the plan wrote (S4). Each is STREAMED, because its budget is the
+        full `max_tokens` (32000 by default) and the SDK refuses a
+        non-streaming call that could run past ten minutes."""
         return self._design_call(prompt, control, tool=_DESIGN_PART_TOOL, label="design part")
 
     def _design_call(self, prompt: DesignPrompt, control: CallControl, *, tool: dict[str, Any], label: str) -> DraftedDesign:
         stable, volatile = prompt.split()
         data, usage, stop_reason = self._stream_tool_call(
-            stable=stable, volatile=volatile, user_text=prompt.user, tool=tool, label=label, control=control
+            stable=stable,
+            volatile=volatile,
+            user_text=prompt.user,
+            tool=tool,
+            label=label,
+            control=control,
+            tools=_DESIGN_TOOLS,
         )
         return DraftedDesign(
             answer=data, tool_called=True, stop_reason=stop_reason, model_id=self._model_id, usage=usage
@@ -1848,6 +1861,7 @@ class BedrockChatModel(ChatModel):
         tool: dict[str, Any],
         label: str,
         control: CallControl | None = None,
+        tools: list[dict[str, Any]] | None = None,
     ) -> tuple[dict[str, Any], TokenUsage, str | None]:
         """One structured answer through `tool`: the input it was called with,
         the usage of every call made to get it, and the answering call's stop
@@ -1866,13 +1880,22 @@ class BedrockChatModel(ChatModel):
         With a `control` (design), every call is read event by event: what it
         has spent is kept in `control.spent`, a set `control.stop` closes the
         stream and raises `ModelCallStopped`, and each request waits for the
-        provider no later than `control.deadline`."""
+        provider no later than `control.deadline`.
+
+        `tools` (design) offers more tools than `tool`, so the cached prefix,
+        which begins with the tools, is the same for every call of a draft;
+        only a call to `tool` by name is then the answer, and a call to
+        another is answered in the wrong channel, as prose is: one forced
+        retry."""
         system: list[TextBlockParam] = [
             # The cache breakpoint. Byte-stable across every request for one org.
             {"type": "text", "text": stable, "cache_control": {"type": "ephemeral"}},
             {"type": "text", "text": volatile},
         ]
         messages: list[MessageParam] = [{"role": "user", "content": user_text}]
+        offered = tools or [tool]
+        # With one tool offered, any tool call is that tool's.
+        wanted = tool["name"] if len(offered) > 1 else None
         if control is not None and control.stop.is_set():
             raise ModelCallStopped(label, control.spent)
 
@@ -1902,7 +1925,7 @@ class BedrockChatModel(ChatModel):
             thinking={"type": "adaptive"},
             system=system,
             messages=messages,
-            tools=[tool],
+            tools=offered,
             # DELIBERATELY NOT `tool_choice`. Measured on the sibling runtime
             # against the live Mantle endpoint: forcing the tool SUPPRESSES the
             # thinking block, and the model then reasons inside the argument
@@ -1928,10 +1951,10 @@ class BedrockChatModel(ChatModel):
                 label,
             )
 
-        tool_use = next((b for b in response.content if b.type == "tool_use"), None)
+        tool_use = _tool_use(response, wanted)
 
-        if tool_use is None and _has_text(response):
-            # Answered in prose. Reachable by design, and it happened on the
+        if tool_use is None and (_has_text(response) or _tool_use(response, None) is not None):
+            # Answered in prose, or through another tool offered. Reachable by design, and it happened on the
             # sibling runtime's first end-to-end run. Retry ONCE with the tool
             # forced: the unforced call already failed, so the choice is a worse
             # answer versus no answer. Bounded to one so a stubborn model cannot
@@ -1953,7 +1976,7 @@ class BedrockChatModel(ChatModel):
                     thinking={"type": "adaptive"},
                     system=system,
                     messages=messages,
-                    tools=[tool],
+                    tools=offered,
                     tool_choice={"type": "tool", "name": tool["name"]},
                     **_waiting_at_most(control),
                 ) as stream:
@@ -1969,9 +1992,7 @@ class BedrockChatModel(ChatModel):
             # and billing that reads only the retry under-reports every repaired
             # generation.
             usage = usage + _usage_from_response(response)
-            tool_use = next(
-                (b for b in response.content if b.type == "tool_use"), None
-            )
+            tool_use = _tool_use(response, wanted)
 
         if tool_use is None:
             logger.warning(
@@ -2241,6 +2262,13 @@ def _read(stream: Any, control: CallControl | None, before: TokenUsage, label: s
     response = stream.get_final_message()
     control.spent = before + _so_far(response, chars, True)
     return response
+
+
+def _tool_use(response: Any, name: str | None) -> Any:
+    """The answer's call to the tool `name`, or to any tool when None."""
+    return next(
+        (b for b in response.content if b.type == "tool_use" and (name is None or b.name == name)), None
+    )
 
 
 def _has_text(response: Any) -> bool:

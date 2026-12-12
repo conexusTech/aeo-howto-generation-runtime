@@ -319,8 +319,10 @@ def _usage(input_tokens: int = 7, output_tokens: int = 3) -> SimpleNamespace:
     )
 
 
-def _tool(tool_input: Any) -> SimpleNamespace:
-    return SimpleNamespace(stop_reason="tool_use", content=[SimpleNamespace(type="tool_use", input=tool_input)], usage=_usage())
+def _tool(tool_input: Any, name: str = "emit_design") -> SimpleNamespace:
+    """An answer through the tool `name`: the part's unless named."""
+    block = SimpleNamespace(type="tool_use", name=name, input=tool_input)
+    return SimpleNamespace(stop_reason="tool_use", content=[block], usage=_usage())
 
 
 def _prose() -> SimpleNamespace:
@@ -426,6 +428,9 @@ def _bedrock_with(
 
 
 PLAN = {"direction": "Calm.", "parts": [{"part": "section", "section_id": HERO_ID, "brief": "Bolder."}]}
+PLAN_TOOL = "emit_design_plan"
+#: Both design tools, in this order, in every design call (S4).
+DESIGN_TOOLS = [model_module._DESIGN_PLAN_TOOL, model_module._DESIGN_PART_TOOL]
 PART = {"html": "<div></div>", "css": "", "description": "d"}
 
 
@@ -435,14 +440,12 @@ def _target() -> PlannedPart:
 
 def _part_prompt() -> design_prompt.DesignPrompt:
     req = request()
-    return design_prompt.compose_part(
-        req, _target(), direction="Calm.", stable=design_prompt.stable_half(req, design_prompt.PART_SYSTEM)
-    )
+    return design_prompt.compose_part(req, _target(), direction="Calm.", stable=design_prompt.stable_half(req))
 
 
 class TestTheBedrockPath:
     def test_the_plan_is_one_streamed_unforced_call_with_the_rules_cached_and_the_data_in_the_user_turn(self) -> None:
-        bedrock, calls, _ = _bedrock_with([_tool(PLAN)])
+        bedrock, calls, _ = _bedrock_with([_tool(PLAN, PLAN_TOOL)])
         prompt = design_prompt.compose_plan(request())
         control = CallControl()
         result = bedrock.plan_design(prompt=prompt, control=control)
@@ -451,7 +454,7 @@ class TestTheBedrockPath:
         assert control.spent == DesignUsage(input_tokens=7, output_tokens=3)
         (call,) = calls
         assert call["max_tokens"] == 32000 and "tool_choice" not in call and "timeout" not in call
-        assert call["tools"] == [model_module._DESIGN_PLAN_TOOL]
+        assert call["tools"] == DESIGN_TOOLS
         assert call["system"][0] == {"type": "text", "text": prompt.stable, "cache_control": {"type": "ephemeral"}}
         assert call["system"][1] == {"type": "text", "text": prompt.volatile}
         assert call["messages"] == [{"role": "user", "content": prompt.user}]
@@ -462,14 +465,14 @@ class TestTheBedrockPath:
         result = bedrock.draft_design_part(prompt=prompt, control=CallControl())
         assert result.answer == PART
         (call,) = calls
-        assert call["tools"] == [model_module._DESIGN_PART_TOOL] and call["max_tokens"] == 32000
+        assert call["tools"] == DESIGN_TOOLS and call["max_tokens"] == 32000
         assert call["system"][0]["text"] == prompt.stable and call["messages"][0]["content"] == prompt.user
 
     def test_the_plan_tool_caps_its_parts_at_six(self) -> None:
         assert model_module._DESIGN_PLAN_TOOL["input_schema"]["properties"]["parts"]["maxItems"] == 6
 
     def test_prose_then_a_tool_call_retries_once_forced_and_sums_the_usage(self) -> None:
-        bedrock, calls, _ = _bedrock_with([_prose(), _tool(PLAN)])
+        bedrock, calls, _ = _bedrock_with([_prose(), _tool(PLAN, PLAN_TOOL)])
         control = CallControl()
         result = bedrock.plan_design(prompt=design_prompt.compose_plan(request()), control=control)
         assert calls[1]["tool_choice"] == {"type": "tool", "name": "emit_design_plan"}
@@ -500,17 +503,17 @@ class TestTheBedrockPath:
         assert result.usage is not None and result.usage.input_tokens == 0
 
     def test_a_plan_then_its_parts_end_to_end(self) -> None:
-        bedrock, calls, _ = _bedrock_with([_tool(PLAN), _tool(PART)])
+        bedrock, calls, _ = _bedrock_with([_tool(PLAN, PLAN_TOOL), _tool(PART)])
         result = design.handle(request(), model=bedrock, settings=SETTINGS)
         assert isinstance(result, DesignResponse), result
         assert [p.label for p in result.parts] == [HERO_ID]
-        assert [c["tools"][0]["name"] for c in calls] == ["emit_design_plan", "emit_design"]
+        assert [c["tools"] for c in calls] == [DESIGN_TOOLS, DESIGN_TOOLS]
         assert result.usage.input_tokens == 14 and [c.call for c in result.audit.calls] == ["plan", "part"]
 
     def test_the_answer_goes_through_the_same_shape_and_scope_checks(self) -> None:
         stray = copy.deepcopy(PLAN)
         stray["parts"][0]["section_id"] = "not-in-scope"
-        bedrock, _, _ = _bedrock_with([_tool(stray)])
+        bedrock, _, _ = _bedrock_with([_tool(stray, PLAN_TOOL)])
         result = design.handle(request(), model=bedrock, settings=SETTINGS)
         assert isinstance(result, ErrorResponse) and result.error_code == "MODEL_OUTPUT_INVALID"
         assert "(unknown_part)" in result.message
@@ -518,11 +521,42 @@ class TestTheBedrockPath:
     def test_an_answer_cut_off_at_max_tokens_is_refused_as_truncated_with_its_usage(self) -> None:
         cut = _tool(PART)
         cut.stop_reason = "max_tokens"
-        bedrock, _, _ = _bedrock_with([_tool(PLAN), cut])
+        bedrock, _, _ = _bedrock_with([_tool(PLAN, PLAN_TOOL), cut])
         result = design.handle(request(), model=bedrock, settings=SETTINGS)
         assert isinstance(result, ErrorResponse) and result.error_code == "MODEL_OUTPUT_INVALID"
         assert "(truncated)" in result.message
         assert result.usage is not None and result.usage.output_tokens == 6
+
+
+class TestTheCache:
+    """S4: the plan writes the cache and every part reads it. A cached
+    prefix is the tools, then the system blocks up to the breakpoint, so
+    both are byte-identical for the plan and every part: the same two tools,
+    then the rules and the worked examples as the one cached block, each
+    call's task in a later block."""
+
+    def test_the_rules_and_examples_come_first_as_the_one_cached_block_and_each_calls_task_after(self) -> None:
+        req = request()
+        bedrock, calls, _ = _bedrock_with([_tool(PLAN, PLAN_TOOL), _tool(PART)])
+        assert isinstance(design.handle(req, model=bedrock, settings=SETTINGS), DesignResponse)
+        plan, part = calls
+        for call, task in ((plan, design_prompt.PLAN_SYSTEM), (part, design_prompt.PART_SYSTEM)):
+            cached, rest = call["system"]
+            assert cached["cache_control"] == {"type": "ephemeral"} and "cache_control" not in rest
+            assert cached["text"].startswith("THE DESIGN RULES") and req.rules in cached["text"]
+            assert task not in cached["text"] and rest["text"].startswith(task)
+            assert all(e.html in cached["text"] for e in req.examples)
+        assert plan["system"][0] == part["system"][0]
+        assert plan["tools"] == part["tools"] == DESIGN_TOOLS
+
+    def test_an_answer_through_the_other_tool_is_retried_forced_to_its_own(self) -> None:
+        # Both tools are offered so the prefix is shared; the plan answering
+        # through the part's tool is a wrong channel, retried once forced.
+        bedrock, calls, _ = _bedrock_with([_tool(PART), _tool(PLAN, PLAN_TOOL)])
+        result = bedrock.plan_design(prompt=design_prompt.compose_plan(request()), control=CallControl())
+        assert result.answer == PLAN
+        assert calls[1]["tool_choice"] == {"type": "tool", "name": PLAN_TOOL}
+        assert calls[1]["tools"] == calls[0]["tools"] == DESIGN_TOOLS
 
 
 class TestAStoppedCall:
@@ -576,7 +610,7 @@ class TestAStoppedCall:
             if len(starts) == 2 and event.type == "content_block_delta" and event.delta.type == "signature_delta":
                 time.sleep(1)
 
-        bedrock, _, _ = _bedrock_with([_tool(PLAN), _tool(PART)], on_event=slow_part)
+        bedrock, _, _ = _bedrock_with([_tool(PLAN, PLAN_TOOL), _tool(PART)], on_event=slow_part)
         result = design.handle(request(), model=bedrock, settings=SETTINGS)
         assert isinstance(result, ErrorResponse) and result.error_code == "TIMED_OUT"
         counted = -(-_streamed(_tool(PART)) // model_module.STREAMED_CHARS_PER_TOKEN)
@@ -594,7 +628,7 @@ class TestAStoppedCall:
             if len(starts) == 2:
                 control.stop.set()
 
-        bedrock, calls, streams = _bedrock_with([_prose(), _tool(PLAN)], on_event=stop_in_the_retry)
+        bedrock, calls, streams = _bedrock_with([_prose(), _tool(PLAN, PLAN_TOOL)], on_event=stop_in_the_retry)
         with pytest.raises(ModelCallStopped) as exc:
             bedrock.plan_design(prompt=design_prompt.compose_plan(request()), control=control)
         assert type(exc.value) is ModelCallStopped and len(calls) == 2 and streams[1].closed
@@ -605,7 +639,7 @@ class TestAStoppedCall:
         # S1: told to stop while the prose answer was read, the call stops
         # there and sends nothing more.
         control = CallControl()
-        bedrock, calls, _ = _bedrock_with([_prose(), _tool(PLAN)], after=control.stop.set)
+        bedrock, calls, _ = _bedrock_with([_prose(), _tool(PLAN, PLAN_TOOL)], after=control.stop.set)
         with pytest.raises(ModelCallStopped) as exc:
             bedrock.plan_design(prompt=design_prompt.compose_plan(request()), control=control)
         assert len(calls) == 1
@@ -654,6 +688,5 @@ class TestNoNetwork:
         req = request(parts=site_parts(), pages=pages())
         plan = stub_design_plan(design_prompt.compose_plan(req))
         assert plan.tool_called
-        stable = design_prompt.stable_half(req, design_prompt.PART_SYSTEM)
-        part = design_prompt.compose_part(req, _target(), direction="d", stable=stable)
+        part = design_prompt.compose_part(req, _target(), direction="d", stable=design_prompt.stable_half(req))
         assert stub_design_part(part).tool_called

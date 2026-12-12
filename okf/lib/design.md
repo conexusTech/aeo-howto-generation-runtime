@@ -140,11 +140,17 @@ takes no new section; a plan that still chooses one answers
 
 ## The prompts
 
-`design_prompt.py`. Each call's cached half is its task's instructions
-(`PLAN_SYSTEM` or `PART_SYSTEM`, pinned by sha256 under `PROMPT_VERSION`), then
-the rules and the worked examples **exactly as the request carries them**:
-Meriwether's own files, so instructions, and byte-stable for every request
-under the same rules. Every part call of a draft shares one cached half.
+`design_prompt.py`. The cached half is the rules and the worked examples
+**exactly as the request carries them**, and nothing else: Meriwether's own
+files, so instructions, and byte-stable for every request under the same
+rules. Each call's task (`PLAN_SYSTEM` or `PART_SYSTEM`, pinned by sha256
+under `PROMPT_VERSION`) opens the second system block. A cached prefix is the
+tools and then the system blocks up to the breakpoint, so every design call
+offers **both** design tools, in one order, and names the one to call: the
+plan and every part send a byte-identical prefix, the plan writes the cache
+and the parts, which start once the plan has answered, read it. An answer
+through the other tool is the wrong channel, retried once forced, as prose
+is.
 
 The part instructions say: a predefined section marks only its type's fields,
 every required one, keeps its records slot and marks every enhancer its
@@ -191,8 +197,9 @@ rule is the gateway's check.**
 `BedrockChatModel.plan_design` and `draft_design_part`, on the shared
 `_stream_tool_call`: streamed, because each call may run to the full
 `HOWTO_GENERATION_MAX_TOKENS` (32,000) and the SDK refuses a non-streaming
-call that could run past ten minutes; the cached half as the first system
-block; unforced, then one forced retry. Each call carries a `CallControl`:
+call that could run past ten minutes; both design tools offered and the
+cached half as the first system block, the same for every call of a draft;
+unforced, then one forced retry. Each call carries a `CallControl`:
 its `spent` usage is updated from every streamed event, and when its `stop` is
 set the call closes its stream and raises `ModelCallStopped` carrying what it
 spent.

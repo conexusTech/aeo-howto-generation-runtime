@@ -129,9 +129,10 @@ def sentinel_request(**overrides: Any) -> Any:
 
 #: sha256 of `design_prompt.PLAN_SYSTEM` and `PART_SYSTEM`, by `PROMPT_VERSION`.
 SYSTEM_PINS = {
+    # Re-pinned, not bumped: design-4 has not been deployed (fix round 1).
     "design-4": (
-        "c3db1592d6b47a3a3cd9774ca5a5ccc8fbc18639f62a6bfcc1ff087cd6fe4c0e",
-        "118bbf229923cfc80a5db57cb1029c3bb56e8013ffa3bc79ca4532559158661b",
+        "50a928d6af2cb9e9460ace5a6d9ca67fa738ad53d246cca1d81934620f0375cf",
+        "6aea79b874b09efc7985d72412c5c79dd4c6dfcaea3933292928732ba1e87551",
     ),
 }
 
@@ -159,19 +160,23 @@ class TestThePrompts:
             f"a design system text changed: bump PROMPT_VERSION and pin the new digests {digests}"
         )
 
-    def test_each_cached_half_is_its_task_then_the_rules_and_every_example_as_sent(self) -> None:
+    def test_the_cached_half_is_the_rules_then_every_example_as_sent_and_the_task_comes_after(self) -> None:
+        # S4: no call's task is in the cached half, so the plan and the parts
+        # share it; each call's task opens the block after it.
         req = request()
         plan_prompt, part_prompts = _prompts(req)
         assert part_prompts
         for prompt, system in [(plan_prompt, design_prompt.PLAN_SYSTEM)] + [(p, design_prompt.PART_SYSTEM) for p in part_prompts]:
-            stable, _ = prompt.split()
-            assert stable.startswith(system) and req.rules in stable
+            stable, volatile = prompt.split()
+            assert stable.startswith("THE DESIGN RULES, as Meriwether keeps them.") and req.rules in stable
             for example in req.examples:
                 assert example.about in stable and example.html in stable and example.css in stable
+            assert design_prompt.PLAN_SYSTEM not in stable and design_prompt.PART_SYSTEM not in stable
+            assert volatile.startswith(system) and prompt.nonce in volatile
 
-    def test_every_part_call_of_a_draft_shares_one_cached_half(self) -> None:
-        _, part_prompts = _prompts(request(ask="Make it calmer."))
-        assert len(part_prompts) == 5 and len({p.stable for p in part_prompts}) == 1
+    def test_the_plan_and_every_part_call_of_a_draft_share_one_cached_half(self) -> None:
+        plan_prompt, part_prompts = _prompts(request(ask="Make it calmer."))
+        assert len(part_prompts) == 5 and {p.stable for p in part_prompts} == {plan_prompt.stable}
 
     def test_no_cached_half_holds_anything_from_the_site_or_the_ask(self) -> None:
         plan_prompt, part_prompts = _prompts(sentinel_request())
