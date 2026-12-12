@@ -132,7 +132,7 @@ SYSTEM_PINS = {
     # Re-pinned, not bumped: design-4 has not been deployed (fix round 1, and
     # again for the plan's notes to the owner, proof fix 2).
     "design-4": (
-        "98c9b2718b25a65948f3b3fe79acff18c8b64c63c9d326cd8f8d107f3c28cee0",
+        "ded513cc0255f752901e2a5e12d77a4c5b00e07e1830e7cc8db8eb9b600b8fc4",
         "4fc06389067ee4585411c1fd40802a3feb7aa2fcf94fa22377a73e1fee3af527",
     ),
 }

@@ -146,8 +146,8 @@ Write each one to that person, in plain words: what cannot be done and, when
 there is a way, what to use instead: the site's head code, which a super user
 sets (analytics and tags), an Embed section (outside content, such as a
 booking calendar) or a Form section (a form). Name no library or file, no rule
-and no markup or code: "the rules forbid it" tells an owner nothing. One or
-two short sentences each.
+and no markup or code: "the rules forbid it" tells an owner nothing. One
+short line each.
 
 OUTPUT.
 Call the {PLAN_TOOL_NAME} tool exactly once, with the direction and every part
