@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -136,6 +137,31 @@ def test_new_sections_asked_for_together_are_anchored_to_each_other() -> None:
     hero = request["parts"][0]["section_id"]
     assert [(n.key, n.after) for n in news] == [("story", hero), ("team", "new:story")]
     assert {n.page_id for n in news} == {request["pages"][0]["id"]}
+
+
+LONGTEXT_HOSTS = {"div", "section", "article", "aside", "li", "dd", "blockquote", "td", "figure"}
+
+
+def _strings(value: Any) -> Any:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _strings(item)
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_longtext_is_only_marked_on_a_block_container(name: str) -> None:
+    """The design rules (`tests/fixtures/design/CLAUDE.md`): never a `<p>`, heading or inline element."""
+    tags = [
+        match.group(1).lower()
+        for text in _strings(_load(name))
+        for match in re.finditer(r"<([a-zA-Z][a-zA-Z0-9-]*)\b[^>]*data-mw-kind=\"longtext\"", text)
+    ]
+    assert set(tags) <= LONGTEXT_HOSTS, f"longtext marked on {sorted(set(tags) - LONGTEXT_HOSTS)}"
 
 
 def test_a_new_section_carries_its_initial_content() -> None:

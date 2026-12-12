@@ -239,8 +239,8 @@ def _front_desk(request: dict[str, Any]) -> Any:
 
     html = (
         '<section class="desk"><h2 data-mw-field="heading" data-mw-kind="text" data-mw-required></h2>'
-        '<p data-mw-field="intro" data-mw-kind="longtext" data-mw-label="Intro"'
-        ' data-mw-placeholder="A line about the front desk."></p>'
+        '<div data-mw-field="intro" data-mw-kind="longtext" data-mw-label="Intro"'
+        ' data-mw-placeholder="A line about the front desk."></div>'
         '<img data-mw-field="photo" data-mw-kind="image" data-mw-label="Photo">'
         '<ul data-mw-group="points" data-mw-label="Points">'
         '<li data-mw-field="point" data-mw-kind="text"></li></ul></section>'

@@ -138,7 +138,7 @@
             ]
           }
         },
-        "html": "<section class=\"desk\"><h2 data-mw-field=\"heading\" data-mw-kind=\"text\" data-mw-required></h2><p data-mw-field=\"intro\" data-mw-kind=\"longtext\" data-mw-label=\"Intro\" data-mw-placeholder=\"A line about the front desk.\"></p><img data-mw-field=\"photo\" data-mw-kind=\"image\" data-mw-label=\"Photo\"><ul data-mw-group=\"points\" data-mw-label=\"Points\"><li data-mw-field=\"point\" data-mw-kind=\"text\"></li></ul></section>",
+        "html": "<section class=\"desk\"><h2 data-mw-field=\"heading\" data-mw-kind=\"text\" data-mw-required></h2><div data-mw-field=\"intro\" data-mw-kind=\"longtext\" data-mw-label=\"Intro\" data-mw-placeholder=\"A line about the front desk.\"></div><img data-mw-field=\"photo\" data-mw-kind=\"image\" data-mw-label=\"Photo\"><ul data-mw-group=\"points\" data-mw-label=\"Points\"><li data-mw-field=\"point\" data-mw-kind=\"text\"></li></ul></section>",
         "css": ".desk { display: grid; gap: 1rem; color: var(--mw-text); }",
         "js": null,
         "description": "The front desk: its photo beside a heading and three points."
