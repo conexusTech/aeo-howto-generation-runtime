@@ -100,9 +100,12 @@ One request, two stages (D2):
    and only the previous reasons naming it. A new section is
    `{"part": "section", "template": "custom_code", "new_section": …}`.
 
-**The draft is whole or nothing.** The first part to fail stops the others
-(each call is told to stop and closes its stream), and the answer is that
-part's failure with every call's usage so far.
+**The draft is whole or nothing.** The first part to fail, in time rather than
+in the plan's order, stops the others (each call is told to stop and closes
+its stream), and the answer is that part's failure with every call's usage so
+far. A call told to stop is a stop, never a failure of its own, in its first
+answer and in its forced retry alike, and a call told to stop before its
+retry sends no retry.
 
 **The prompt is capped per call.** A plan prompt over 600,000 characters
 answers `INVALID_REQUEST` before any call; a part prompt over it answers

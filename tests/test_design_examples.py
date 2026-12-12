@@ -583,6 +583,34 @@ class TestAStoppedCall:
         assert result.usage == DesignUsage(input_tokens=14, output_tokens=3 + counted, estimated=True)
         assert result.model_dump(mode="json")["usage"]["estimated"] is True
 
+    def test_a_stop_during_the_forced_retry_is_a_stop_not_a_failure(self) -> None:
+        # S1: the retry's own stop is raised as it is, never turned into
+        # ModelCallFailed, which the draft would answer as its own failure.
+        control = CallControl()
+        starts: list[Any] = []
+
+        def stop_in_the_retry(event: Any) -> None:
+            starts.extend([event] if event.type == "message_start" else [])
+            if len(starts) == 2:
+                control.stop.set()
+
+        bedrock, calls, streams = _bedrock_with([_prose(), _tool(PLAN)], on_event=stop_in_the_retry)
+        with pytest.raises(ModelCallStopped) as exc:
+            bedrock.plan_design(prompt=design_prompt.compose_plan(request()), control=control)
+        assert type(exc.value) is ModelCallStopped and len(calls) == 2 and streams[1].closed
+        # The first call as reported, the retry as far as it got.
+        assert exc.value.usage == DesignUsage(input_tokens=14, output_tokens=4, estimated=True)
+
+    def test_a_call_told_to_stop_before_its_retry_opens_no_retry(self) -> None:
+        # S1: told to stop while the prose answer was read, the call stops
+        # there and sends nothing more.
+        control = CallControl()
+        bedrock, calls, _ = _bedrock_with([_prose(), _tool(PLAN)], after=control.stop.set)
+        with pytest.raises(ModelCallStopped) as exc:
+            bedrock.plan_design(prompt=design_prompt.compose_plan(request()), control=control)
+        assert len(calls) == 1
+        assert exc.value.usage == DesignUsage(input_tokens=7, output_tokens=3)
+
     def test_a_call_with_a_deadline_waits_for_the_model_no_longer_than_the_time_left(self) -> None:
         bedrock, calls, _ = _bedrock_with([_prose(), _tool(PART)])
         before = time.monotonic()

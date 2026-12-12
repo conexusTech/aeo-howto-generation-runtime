@@ -271,20 +271,30 @@ def shape_part(request: DesignRequest, target: PlannedPart, drafted: DraftedDesi
 
 def _together(
     pool: ThreadPoolExecutor, jobs: list[Callable[[], Any]], deadline: float, stop: threading.Event
-) -> tuple[list[Any], bool]:
+) -> tuple[list[Any], list[int], bool]:
     """Run `jobs` at once on `pool`. Each job's result or the exception it
-    raised, in order (None for one still running after the grace), and
-    whether the deadline passed first. The first job to raise, or the
-    deadline, sets `stop`; the others then get `STOP_GRACE_SECONDS` to stop
-    and report what they spent."""
-    futures = [pool.submit(job) for job in jobs]
+    raised, in order (None for one still running after the grace); the
+    indexes of the jobs that raised, in the order they raised; and whether
+    the deadline passed first. The first job to raise, or the deadline, sets
+    `stop`; the others then get `STOP_GRACE_SECONDS` to stop and report what
+    they spent."""
+    raised: list[int] = []
+
+    def timed(i: int, job: Callable[[], Any]) -> Any:
+        try:
+            return job()
+        except BaseException:
+            raised.append(i)
+            raise
+
+    futures = [pool.submit(timed, i, job) for i, job in enumerate(jobs)]
     _, pending = wait(futures, timeout=max(0.0, deadline - time.monotonic()), return_when=FIRST_EXCEPTION)
-    timed_out = bool(pending) and not any(f.done() and f.exception() is not None for f in futures)
+    timed_out = bool(pending) and not raised
     if pending:
         stop.set()
         wait(pending, timeout=STOP_GRACE_SECONDS)
     outcomes = [(f.exception() if f.exception() is not None else f.result()) if f.done() else None for f in futures]
-    return outcomes, timed_out
+    return outcomes, [i for i in list(raised) if isinstance(outcomes[i], BaseException)], timed_out
 
 
 @dataclass
@@ -337,10 +347,10 @@ class _Draft:
         return self.refused(GENERATION_FAILED, message, log=f"{what}: {type(failure).__name__}")
 
 
-def _failure(outcomes: list[Any]) -> int | None:
-    """The index of the call that failed first: a call that raised on its
-    own, before any told to stop."""
-    raised = [i for i, o in enumerate(outcomes) if isinstance(o, BaseException)]
+def _failure(outcomes: list[Any], raised: list[int]) -> int | None:
+    """The index of the call that failed first IN TIME (S1), not first in
+    the plan: the earliest that raised on its own, before any told to
+    stop."""
     own = [i for i in raised if not isinstance(outcomes[i], ModelCallStopped)]
     return (own or raised or [None])[0]
 
@@ -382,7 +392,7 @@ def handle(request: DesignRequest, *, model: ChatModel, settings: Settings) -> D
     try:
         plan_control = CallControl(stop=stop, deadline=deadline)
         draft.calls.append((None, plan_control))
-        (planned,), timed_out = _together(
+        (planned,), _, timed_out = _together(
             pool,
             [lambda: shape_plan(request, model.plan_design(prompt=plan_prompt, control=plan_control))],
             deadline,
@@ -408,10 +418,10 @@ def handle(request: DesignRequest, *, model: ChatModel, settings: Settings) -> D
             control = CallControl(stop=stop, deadline=deadline)
             draft.calls.append((prompt.target.label, control))
             jobs.append(_part_job(request, model, prompt, control))
-        outcomes, timed_out = _together(pool, jobs, deadline, stop)
+        outcomes, raised, timed_out = _together(pool, jobs, deadline, stop)
         if timed_out:
             return draft.timed_out("the parts")
-        failed = _failure(outcomes)
+        failed = _failure(outcomes, raised)
         if failed is not None:
             return draft.failed(outcomes[failed], f"the {plan.parts[failed].part} part")
         return _answer(draft, plan, outcomes, audit_model, settings)

@@ -1943,6 +1943,9 @@ class BedrockChatModel(ChatModel):
             # Streamed for the same reason as the first call. A retry that
             # used the non-streaming path would fail on the SDK guard rather
             # than on the model, and the error would name neither.
+            if control is not None and control.stop.is_set():
+                # Told to stop while the first answer was read: no retry.
+                raise ModelCallStopped(label, control.spent)
             try:
                 with self._client.messages.stream(
                     model=self._model_id,
@@ -1955,6 +1958,10 @@ class BedrockChatModel(ChatModel):
                     **_waiting_at_most(control),
                 ) as stream:
                     response = _read(stream, control, usage, label)
+            except ModelCallStopped:
+                # A stop is a stop: as a failure, the draft would report it
+                # as this call's own and as the reason the draft failed.
+                raise
             except Exception as exc:
                 # The first call was billed; a plain raise would lose that.
                 raise ModelCallFailed(label, control.spent if control is not None else usage) from exc

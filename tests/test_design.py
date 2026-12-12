@@ -577,6 +577,23 @@ class TestWholeOrNothing:
         assert "section part" in result.message
 
 
+    def test_the_failure_reported_is_the_earliest_in_time_not_the_first_in_plan_order(self) -> None:
+        # S1: the hero, first in the plan, fails on its own only after the
+        # footer has; the footer's failure is the draft's.
+        class FooterFirst(FakeChatModel):
+            def draft_design_part(self, *, prompt: design_prompt.DesignPrompt, control: CallControl) -> DraftedDesign:
+                assert prompt.target is not None
+                control.spent = PART_USAGE
+                if prompt.target.label == "footer":
+                    return designed().model_copy(update={"stop_reason": "max_tokens"})
+                time.sleep(0.3)
+                return designed(description="")
+
+        model = FooterFirst(design_plan=plan_of(planned(), planned(part="footer", section_id=None)))
+        result = _refusal(model, "truncated", usage=PLAN_USAGE + PART_USAGE + PART_USAGE)
+        assert "the footer part" in result.message
+
+
 class TestTheDeadline:
     """D4: the runtime stops a margin inside the gateway's timeout and answers
     with what it spent. The clock is shortened here (`design._deadline`); the
