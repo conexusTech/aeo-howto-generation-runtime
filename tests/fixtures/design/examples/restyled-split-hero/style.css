@@ -61,13 +61,13 @@
   list-style: none;
 }
 
-.split__bullets li {
+.split__bullet {
   display: flex;
   gap: var(--mw-space-4);
 }
 
 /* A tick in the band's accent ink, drawn with two borders. */
-.split__bullets li::before {
+.split__bullet::before {
   content: '';
   flex: none;
   width: var(--mw-space-3);

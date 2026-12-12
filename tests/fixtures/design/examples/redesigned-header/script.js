@@ -4,8 +4,11 @@
  * open at a time; Escape, a click outside or focus leaving the group closes
  * it. The pointer opens a panel by hovering, which needs no script; Escape
  * dismisses that too, until the pointer leaves the group.
- * Once all that is wired, the header is marked `data-enhanced`, which is what
- * turns on its wide form: until then it keeps the drawer.
+ * Once all that is wired, the header is marked `data-ready`, which is what
+ * turns on its wide form: until then it keeps its narrow form, whose menu is
+ * the template's drawer. (Not `data-enhanced`: the template's header sets
+ * that on this same <header> once the page runs, whether this script ran or
+ * not.)
  * Nothing here moves, so reduced motion changes nothing.
  */
 export default function (root) {
@@ -55,5 +58,5 @@ export default function (root) {
     if (!root.contains(event.target)) closeAll();
   });
 
-  header?.setAttribute('data-enhanced', '');
+  header?.setAttribute('data-ready', '');
 }

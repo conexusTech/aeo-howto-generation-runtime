@@ -54,7 +54,7 @@
 }
 
 .turn__button:not([href]),
-.turn__button:empty {
+.turn__button:has(> .turn__words:empty) {
   display: none;
 }
 

@@ -18,15 +18,16 @@ faces the visitor only while nothing has turned it: before it loads, and with re
 
 - **Fields.** Declared by the markers, listed below, each named with `data-mw-label`: the headline
   (an `<h1>`, as the section opens its page; Meriwether draws it as `<h2>` anywhere else) and the
-  button are required before publishing; the text is long text on a `<div>` and has
+  button's link and words are required before publishing; the text is long text on a `<div>` and has
   a placeholder as its hint; the still image and the model are optional, and the stage takes no room with
   neither.
 - **The model.** `data-mw-kind="model"` on `<model-viewer>`, which Meriwether fills with the `.glb`
   file's address and its alt text. The design writes only how it is shown: `camera-orbit` and
   `orientation` facing front, no interaction prompt, the turntable's speed. The still is a separate
   image beside it, not inside it, because Meriwether fills the model's element whole.
-- **Links.** The button's address and words come from its link field; the design writes no `href`,
-  `src` or `poster`. A button without both its address and its words takes no room.
+- **Links.** The button's address comes from its link field and its words from a text field inside
+  it, since a Custom code link field holds only an address; the design writes no `href`, `src` or
+  `poster`. A button without both its address and its words takes no room.
 - **The script.** Imports `@google/model-viewer` by name (the site serves it itself) and nothing
   else; it reads the stage's position to turn the model and holds no address. It returns early if
   the model has no file, so the still stays.
@@ -52,7 +53,8 @@ faces the visitor only while nothing has turned it: before it loads, and with re
     "label": "Text",
     "placeholder": "Two sentences on what makes it worth a closer look."
   },
-  { "key": "link", "kind": "link", "label": "Button", "required": true },
+  { "key": "link", "kind": "link", "label": "Button link", "required": true },
+  { "key": "buttonLabel", "kind": "text", "label": "Button words", "required": true },
   { "key": "still", "kind": "image", "label": "Still image" },
   { "key": "model", "kind": "model", "label": "3D model" }
 ]

@@ -26,6 +26,10 @@ A design is three files for one part:
   `var(--mw-ink-heading)`, `var(--mw-font-heading)`, `var(--mw-space-6)`, `var(--mw-radius-medium)`, …),
   so the design follows the site's theme and a theme change still reaches it. A kit's theme files list
   every one.
+- Give every element you style a class of its own and style it by that class (`.hdr__button`),
+  never by its tag under another selector (`.hdr a`): `.hdr a` outranks `.hdr__button` and silently
+  wins, so `.hdr a { color: inherit }` leaves the button's words in the bar's ink. Only the rich text
+  a `longtext` field fills is styled by its tags (`.card__body p`).
 - Name your `@keyframes` with your own prefix, never `mw-`. Don't register `--mw-` properties or
   write `@font-face`: those belong to the theme. Style only your own part: no selector that starts
   with `~` or `+` to reach the parts after it.
@@ -67,7 +71,7 @@ is drawn, on the server, so visitors and search engines see real content before 
 | `data-mw-slot="header"`, `"sections"`, `"footer"` | an empty element, in the site layout only | the header, the page's sections in the order the site builder keeps, the footer |
 | `data-mw-slot="forms"` | an empty element, in the footer only (required) | the footer's newsletter form; nothing when it has none |
 | `data-mw-slot="records"` | an empty element, in a section drawn from Meriwether records (store finder and store pages, reviews, guides and collection lists, team grid, testimonials, child pages, forms, search) — required there | the records as the template draws them. Place and style them; never rewrite them |
-| `data-mw-enhance="<kind>"` | the element the template's behaviour wraps | the template's own behaviour, mounted around it: `carousel`, `tabs`, `lightbox`, `compare`, `marquee`, `slider`, `video-facade`, `background-video`, `embed-frame` on the section types whose template has it; `header` and `announcement` on the header (leave the `announcement` element empty; the bar fills it). A restyled carousel still slides, and a designed header keeps the template's phone menu drawer with its focus trap. **Mark every enhancer the section's variant mounts** (the template set lists them by variant: a testimonials Carousel mounts `slider`, its Grid none), and `header` on the header (`announcement` only if you show the bar): one left out is refused, because its behaviour would be lost. Custom code sections take none |
+| `data-mw-enhance="<kind>"` | the element the template's behaviour wraps | the template's own behaviour, mounted around it: `carousel`, `tabs`, `lightbox`, `compare`, `marquee`, `slider`, `video-facade`, `background-video`, `embed-frame` on the section types whose template has it; `header` and `announcement` on the header (leave the `announcement` element empty; the bar fills it). A restyled carousel still slides, and a designed header keeps the template's phone menu (see the header, below). **Mark every enhancer the section's variant mounts** (the template set lists them by variant: a testimonials Carousel mounts `slider`, its Grid none), and `header` on the header (`announcement` only if you show the bar): one left out is refused, because its behaviour would be lost. Custom code sections take none |
 
 **Every kind of part has its own fields:**
 
@@ -79,16 +83,28 @@ is drawn, on the server, so visitors and search engines see real content before 
   becomes a field the owners edit; a group becomes a list. `data-mw-required` makes a field required
   before publishing, `data-mw-placeholder="…"` is a hint the site builder shows in an optional field while it is
   empty (never content: every new field starts empty, and a required field takes no placeholder), and
-  `data-mw-label="Card title"` is its name in the site builder. It may declare a `date`. An icon
+  `data-mw-label="Card title"` is its name in the site builder. It may declare a `date`. A link field
+  holds only its address, so put a text field inside the `<a>` for its words:
+  `<a data-mw-field="bookingLink" data-mw-kind="link"><span data-mw-field="bookingLabel" data-mw-kind="text"></span></a>`. An icon
   field belongs to predefined sections: draw an icon as an image field (a file from the site's
   library) or as inline SVG in the design, never an icon field.
 - **The header** marks the menu (required) and its own fields: `phone` (on an `<a data-mw-tel>` to
   call it), `buttonLabel` (a link) and the list `utilityLinks`.
+- **The header's phone menu is the template's.** Put `data-mw-enhance="header"` on your `<header>`:
+  Meriwether appends the template's drawer to it, as its last child, with its **Menu** toggle, the
+  menu, the small links and its focus trap. Never draw a phone menu of your own: no drawer, no
+  toggle, no `<details>` menu and no second copy of the menu. Place and style `.mw-drawer` and its
+  toggle `.mw-drawer__toggle` instead: on your bar's row on a phone, say, and hidden where your bar
+  shows the menu. The template shows it below 1100px of screen and keeps the small links out of it
+  from 768px, so show it yourself wherever your bar has no menu, and show your small links from
+  768px. It holds no phone and no button: keep those in your bar.
 - **The footer** marks its own fields: `text`, `brandLine`, `copyright`, `newsletterHeading`,
   `newsletterLine`, and the lists `links` (required), `legalLinks`, `columns` and `social`
   (`network`, `link`); the forms slot (required); the menu if it wants it.
 - **The site layout** places the header, sections and footer slots (all three, once each) and may
-  show site details. It holds no content, no menu and no breadcrumbs.
+  show site details. It holds no content, no menu and no breadcrumbs. It only arranges the slots:
+  no gap, margin or padding between or around them, and no max-width or padding that boxes the
+  sections. Every section brings its own spacing, so a layout that adds more doubles it.
 
 **A field keeps its kind.** Once a field is an image it stays an image in every later design; a
 design that marks it as text is refused. Give a new kind a new field name.
@@ -122,6 +138,8 @@ The check refuses, naming the line:
 - `<script>`, `<style>`, `<link>`, `<meta>`, `<base>`, `<form>`, `<input>`, `<select>`, `<textarea>`,
   `<button type="submit">`, `<iframe>`, `<object>`, `<embed>`, `<template>`, `<noscript>`, and any
   `on…` attribute.
+- `data-drawer`, `data-drawer-panel` or `data-menu="drawer"`, in any part: the template draws the
+  phone menu.
 - In CSS, a `style` attribute or an SVG attribute: `url()` pointing anywhere but the site's own media
   (`/_media/<id>`, and only a file in this site's media library), `@import`, `@scope`, `</`, `@font-face`, `@property` for a `--mw-` name, `@keyframes` named `mw-…`,
   a selector starting with `~` or `+`, an escaped function name, and `var()`, `env()` or `attr()` inside

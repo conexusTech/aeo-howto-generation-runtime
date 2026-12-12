@@ -17,7 +17,9 @@ width under both.
 ## Rule by rule
 
 - **Slots.** The three slots, each once and each empty: the header in the rail, the sections, the
-  footer. The layout holds no content, no list and no menu (the menu lives in the header).
+  footer. The layout holds no content, no list and no menu (the menu lives in the header). Nothing
+  spaces them: no gap, margin or padding between or around the slots, since every section brings
+  its own.
 - **`<main>` is Meriwether's.** Meriwether fills the sections slot with the page's skip target,
   `<main id="main">`, holding the sections. So the sections are not the slot's own children and
   cannot be laid out by it (no grid of sections from the layout); the layout places the slot as a
