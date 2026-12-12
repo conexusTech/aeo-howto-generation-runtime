@@ -239,6 +239,47 @@ def _placed_in_scope(request: DesignRequest, parts: list[PlannedPart]) -> None:
             after = follows.after if follows is not None else None
 
 
+def _past_the_cut(request: DesignRequest, parts: list[PlannedPart], cut: list[Any]) -> list[PlannedPart]:
+    """A new section placed after one the trim cut (Q1) goes after that
+    one's own anchor, followed through any other the trim cut, when it holds
+    on this section's page; else at its page's end. Never refused for it.
+    `cut` is the model's raw parts past six, read for their anchors only."""
+    gone = {
+        p["new_section"].get("key"): p["new_section"].get("after")
+        for p in cut
+        if isinstance(p, dict) and isinstance(p.get("new_section"), dict) and isinstance(p["new_section"].get("key"), str)
+    }
+    kept = {p.new_section.key: p.new_section for p in parts if p.new_section is not None}
+    kept |= {w.new_section.key: w.new_section for w in request.waiting if w.new_section is not None}
+    sections = {p.id: [s.id for s in p.sections] for p in request.pages}
+
+    def cut_key(anchor: Any) -> str | None:
+        key = anchor[4:] if isinstance(anchor, str) and anchor.startswith("new:") else None
+        return key if key in gone and key not in kept else None
+
+    placed: list[PlannedPart] = []
+    for part in parts:
+        new = part.new_section
+        key = cut_key(new.after) if new is not None else None
+        if new is None or key is None:
+            placed.append(part)
+            continue
+        after = gone[key]
+        for _ in range(len(gone)):
+            if (key := cut_key(after)) is None:
+                break
+            after = gone[key]
+        on_page = sections.get(new.page_id, [])
+        other = kept.get(after[4:]) if isinstance(after, str) and after.startswith("new:") else None
+        holds = after is None or after in on_page or (
+            other is not None and other.key != new.key and other.page_id == new.page_id
+        )
+        if not holds:
+            after = on_page[-1] if on_page else None
+        placed.append(part.model_copy(update={"new_section": new.model_copy(update={"after": after})}))
+    return placed
+
+
 def shape_plan(request: DesignRequest, drafted: DraftedDesign) -> Plan:
     """The plan, or `OutOfShape` (or `NewSectionsUnavailable`). No part with
     a note is a decline."""
@@ -250,7 +291,7 @@ def shape_plan(request: DesignRequest, drafted: DraftedDesign) -> Plan:
     # More than one draft changes (Q1): the first six are drafted and the
     # rest wait for the next ask, never checked here.
     over = len(raw) > MAX_DESIGN_DRAFT_PARTS
-    raw = raw[:MAX_DESIGN_DRAFT_PARTS]
+    raw, cut = raw[:MAX_DESIGN_DRAFT_PARTS], raw[MAX_DESIGN_DRAFT_PARTS:]
     direction = answer.get("direction")
     if raw and (not isinstance(direction, str) or not direction.strip()):
         raise OutOfShape("no_direction", "the plan gave no direction")
@@ -258,6 +299,7 @@ def shape_plan(request: DesignRequest, drafted: DraftedDesign) -> Plan:
         parts = [PlannedPart.model_validate(_planned(p)) for p in raw]
     except ValidationError as exc:
         raise _invalid("the plan's parts", exc) from None
+    parts = _past_the_cut(request, parts, cut)
     _placed_in_scope(request, parts)
     return Plan(
         direction=direction.strip()[:MAX_DESIGN_DIRECTION_CHARS] if isinstance(direction, str) else "",

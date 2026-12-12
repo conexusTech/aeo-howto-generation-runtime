@@ -85,8 +85,11 @@ does not hold stays as it is.
 
 **`needs_more`** is true when the ask needs more parts than one draft
 changes: the plan said so, or chose more than 6 and was cut to its first 6
-(the rest are never checked; they wait for the next ask). It is never true on
-a decline.
+(the rest are never checked; they wait for the next ask). A kept new section
+the plan placed after one that was cut goes after that one's own anchor
+(followed through any other that was cut) when it holds on its page, else at
+its page's end, after its last section; it is never refused for that.
+`needs_more` is never true on a decline.
 
 `notes` is at most twenty lines of model text, each at most 1,000 characters,
 cut rather than refused; when `needs_more` is true its first line is the

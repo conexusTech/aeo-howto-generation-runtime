@@ -405,6 +405,46 @@ class TestSixPartsAtMost:
         result = run(model, parts=self._sections(7))
         assert isinstance(result, DesignResponse) and result.needs_more is True
 
+    @staticmethod
+    def _anchors(*plan: Any) -> dict[str, str | None]:
+        result = run(scripted(plan_of(*plan)))
+        assert isinstance(result, DesignResponse), result
+        assert result.needs_more is True
+        return {p.new_section.key: p.new_section.after for p in result.parts if p.new_section is not None}
+
+    def test_a_new_section_after_one_the_trim_cut_goes_after_that_ones_anchor(self) -> None:
+        # Fix 2, item 3: never refused for an anchor the trim cut.
+        kept = [new_planned("a", after="new:g"), *(new_planned(k) for k in "bcdef")]
+        assert self._anchors(*kept, new_planned("g", after=FAQ_ID))["a"] == FAQ_ID
+
+    def test_through_every_part_the_trim_cut_to_an_anchor_that_holds(self) -> None:
+        kept = [new_planned("a", after="new:h"), *(new_planned(k) for k in "bcdef")]
+        cut = [new_planned("g", after="new:b"), new_planned("h", after="new:g")]
+        assert self._anchors(*kept, *cut)["a"] == "new:b"
+        # The cut one's own anchor is first on the page: so is this one.
+        assert self._anchors(*kept, new_planned("g", after=None), new_planned("h", after="new:g"))["a"] is None
+
+    @pytest.mark.parametrize(
+        ("page", "anchor", "end"),
+        [
+            (HOME, "not-a-section", FAQ_ID),
+            (HOME, "new:a", FAQ_ID),
+            (HOME, "new:nowhere", FAQ_ID),
+            (ABOUT, HERO_ID, None),
+        ],
+        ids=["unknown", "itself", "no-such-new-section", "another-pages-section-on-an-empty-page"],
+    )
+    def test_else_at_its_pages_end(self, page: str, anchor: str, end: str | None) -> None:
+        kept = [new_planned("a", page=page, after="new:g"), *(new_planned(k) for k in "bcdef")]
+        assert self._anchors(*kept, new_planned("g", after=anchor))["a"] == end
+
+    def test_a_cut_part_out_of_shape_is_read_for_nothing_but_its_anchor(self) -> None:
+        kept = [new_planned("a", after="new:g"), *(new_planned(k) for k in "bcdef")]
+        odd = {"part": "section", "new_section": {"key": ["g"], "after": {"x": 1}}}
+        g = new_planned("g")
+        g["new_section"]["after"] = 7
+        assert self._anchors(*kept, odd, "not a part", g)["a"] == FAQ_ID
+
     def test_an_ask_that_needs_more_says_so_first(self) -> None:
         result = run(scripted(plan_of(*self.SEVEN[:6], needs_more=True, notes=["The footer waits."])), parts=self._sections(7))
         assert isinstance(result, DesignResponse)
