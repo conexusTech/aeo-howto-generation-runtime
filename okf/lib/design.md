@@ -69,9 +69,14 @@ The gateway lays an answer over the waiting draft **by key**: a part in scope
 by `(part, section_id)`, a new section by its `key`. A waiting part the answer
 does not hold stays as it is.
 
+**`needs_more`** is true when the ask needs more parts than one draft
+changes: the plan said so, or chose more than 6 and was cut to its first 6
+(the rest are never checked; they wait for the next ask). It is never true on
+a decline.
+
 `notes` is at most twenty lines of model text, each at most 1,000 characters,
-cut rather than refused; when the ask needs more than one draft its first line
-is the runtime's own, `This draft changes 6 parts; ask again for the rest.`
+cut rather than refused; when `needs_more` is true its first line is the
+runtime's own, `This draft changes 6 parts; ask again for the rest.`
 `parts` is empty only for a **decline** (new pages, forms, outside services,
 a new section where none can go), with why in `notes`. `audit` is
 `{model_id, prompt_version, build_version, organization_id, calls}`,
@@ -93,7 +98,9 @@ One request, two stages (D2):
    media, previous reasons and the waiting draft without its files. It
    chooses **at most 6** parts, existing or new, writes a shared `direction`
    and a `brief` per part, sets `needs_more` when the ask needs more, and may
-   add notes. No part and a note is a decline, answered with no part call.
+   add notes. A plan of more than 6 is cut to its first 6 with `needs_more`
+   set, not refused. No part and a note is a decline, answered with no part
+   call.
 2. **One call per chosen part** (`emit_design`), all at once on a thread
    pool. Each gets the direction, its brief, the part, the design it starts
    from (`from`: `waiting`, `own`, `starting` or `none`), the theme, media,
@@ -175,7 +182,7 @@ site holds; so do the plan's direction and briefs, which are written from it.
 ## Shape and scope checks
 
 The plan: not cut off at the token budget (`truncated`), the tool called,
-parts or a decline (`no_parts`), at most 6 (`too_many_parts`), a direction
+parts or a decline (`no_parts`), a direction
 (`no_direction`), each part one target with a brief (`invalid_part`), in scope
 (`unknown_part`), not twice (`part_repeated`), a new section on a page in
 scope (`unknown_page`), its anchor on its page or in the draft and not itself

@@ -386,17 +386,34 @@ class TestSixPartsAtMost:
         model = scripted(plan_of(*self.SEVEN[:6]))
         result = run(model, parts=self._sections(7))
         assert isinstance(result, DesignResponse) and len(result.parts) == 6
+        assert result.needs_more is False and design.MORE_NOTE not in result.notes
 
-    def test_a_plan_of_seven_is_refused_before_any_part_call(self) -> None:
+    def test_a_plan_of_seven_or_more_is_trimmed_to_its_first_six_and_says_there_is_more(self) -> None:
+        # Q1: trimmed, not refused; the parts past six wait for the next ask.
         model = scripted(plan_of(*self.SEVEN))
-        _refusal(model, "too_many_parts", parts=self._sections(7))
-        assert model.design_part_calls == []
+        result = run(model, parts=self._sections(7))
+        assert isinstance(result, DesignResponse)
+        assert [p.section_id for p in result.parts] == [p["section_id"] for p in self.SEVEN[:6]]
+        assert len(model.design_part_calls) == 6
+        assert result.needs_more is True and result.notes[0] == design.MORE_NOTE
+
+    def test_a_trimmed_part_is_never_checked(self) -> None:
+        # The seventh is out of scope, and it is past the six that are drafted.
+        model = scripted(plan_of(*self.SEVEN[:6], planned(section_id="not-in-scope")))
+        result = run(model, parts=self._sections(7))
+        assert isinstance(result, DesignResponse) and result.needs_more is True
 
     def test_an_ask_that_needs_more_says_so_first(self) -> None:
         result = run(scripted(plan_of(*self.SEVEN[:6], needs_more=True, notes=["The footer waits."])), parts=self._sections(7))
         assert isinstance(result, DesignResponse)
+        assert result.needs_more is True
         assert result.notes == [design.MORE_NOTE, "The footer waits."]
         assert design.MORE_NOTE == "This draft changes 6 parts; ask again for the rest."
+
+    def test_a_decline_never_needs_more(self) -> None:
+        result = run(scripted(plan_of(needs_more=True, notes=["Not with these rules."])))
+        assert isinstance(result, DesignResponse)
+        assert (result.parts, result.needs_more, result.notes) == ([], False, ["Not with these rules."])
 
 
 class TestADecline:

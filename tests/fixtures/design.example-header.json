@@ -325,6 +325,7 @@
         "description": "The worked example redesigned-header, as a stub design."
       }
     ],
+    "needs_more": false,
     "notes": [
       "This is a stub design, written without a model."
     ],

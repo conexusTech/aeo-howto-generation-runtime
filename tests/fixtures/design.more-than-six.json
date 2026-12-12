@@ -605,6 +605,7 @@
         "description": "A minimal section design from the stub."
       }
     ],
+    "needs_more": true,
     "notes": [
       "This draft changes 6 parts; ask again for the rest.",
       "This is a stub design, written without a model."

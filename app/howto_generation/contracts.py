@@ -1838,6 +1838,10 @@ class DesignResponse(BaseModel):
     #: Empty only for a decline: an ask the rules make impossible, with why
     #: in `notes`.
     parts: list[DesignPartDraft] = Field(max_length=MAX_DESIGN_DRAFT_PARTS)
+    #: The ask needs more parts than one draft changes (Q1): the plan said so,
+    #: or chose more than `MAX_DESIGN_DRAFT_PARTS` and was cut to its first
+    #: six. Never set on a decline. `notes` then opens with the runtime's line.
+    needs_more: bool = False
     #: What the person should know (that the ask needs more than one draft, a
     #: part it could not change as asked, or why it declined), one line each.
     #: Model text but for the runtime's own over-the-cap line; shown to a

@@ -128,6 +128,7 @@
         "description": "The worked example history-timeline, as a stub design."
       }
     ],
+    "needs_more": false,
     "notes": [
       "This is a stub design, written without a model."
     ],

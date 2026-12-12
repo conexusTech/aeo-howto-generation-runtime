@@ -144,6 +144,7 @@
         "description": "The front desk: its photo beside a heading and three points."
       }
     ],
+    "needs_more": false,
     "notes": [],
     "audit": {
       "model_id": "anthropic.claude-sonnet-5",

@@ -223,6 +223,7 @@
         "description": "A minimal Custom code section from the stub."
       }
     ],
+    "needs_more": false,
     "notes": [],
     "audit": {
       "model_id": "anthropic.claude-sonnet-5",

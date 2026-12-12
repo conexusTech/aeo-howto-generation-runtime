@@ -10,7 +10,8 @@ as a summary    call    anchors, D8         own design       parallel   part    
 1. **Plan** (`design_prompt.compose_plan`): one call sees every part in scope
    as a summary and chooses at most `MAX_DESIGN_DRAFT_PARTS` parts, existing
    or new, a shared direction in words and a brief for each; it says when the
-   ask needs more (`MORE_NOTE`), or declines with a note.
+   ask needs more (`needs_more`, `MORE_NOTE`; a plan of more is cut to its
+   first six and says so), or declines with a note.
 2. **Shape and scope of the plan**: each chosen part is in scope, or a new
    Custom code section on a page in scope placed after an anchor on that page
    or in the draft (D6), and only where the site can take one (D8); none twice.
@@ -246,8 +247,10 @@ def shape_plan(request: DesignRequest, drafted: DraftedDesign) -> Plan:
     raw = answer.get("parts")
     if not isinstance(raw, list) or (not raw and not notes):
         raise OutOfShape("no_parts", "the plan chose no part and gave no reason")
-    if len(raw) > MAX_DESIGN_DRAFT_PARTS:
-        raise OutOfShape("too_many_parts", f"the plan chose more than the {MAX_DESIGN_DRAFT_PARTS} parts one draft changes")
+    # More than one draft changes (Q1): the first six are drafted and the
+    # rest wait for the next ask, never checked here.
+    over = len(raw) > MAX_DESIGN_DRAFT_PARTS
+    raw = raw[:MAX_DESIGN_DRAFT_PARTS]
     direction = answer.get("direction")
     if raw and (not isinstance(direction, str) or not direction.strip()):
         raise OutOfShape("no_direction", "the plan gave no direction")
@@ -259,7 +262,7 @@ def shape_plan(request: DesignRequest, drafted: DraftedDesign) -> Plan:
     return Plan(
         direction=direction.strip()[:MAX_DESIGN_DIRECTION_CHARS] if isinstance(direction, str) else "",
         parts=parts,
-        needs_more=answer.get("needs_more") is True,
+        needs_more=over or answer.get("needs_more") is True,
         notes=notes,
         model_id=drafted.model_id,
     )
@@ -489,8 +492,11 @@ def _answer(
             for label, control in draft.calls
         ],
     )
-    notes = ([MORE_NOTE] if plan.needs_more and parts else []) + plan.notes
-    answer = DesignResponse(parts=parts, notes=notes[:MAX_DESIGN_NOTES], audit=audit, usage=usage)
+    needs_more = plan.needs_more and bool(parts)
+    notes = ([MORE_NOTE] if needs_more else []) + plan.notes
+    answer = DesignResponse(
+        parts=parts, needs_more=needs_more, notes=notes[:MAX_DESIGN_NOTES], audit=audit, usage=usage
+    )
     logger.info(
         "design: drafted request_id=%s organization_id=%s scope=%s parts=%s new_sections=%s needs_more=%s "
         "notes=%s calls=%s input_tokens=%s output_tokens=%s",
@@ -499,7 +505,7 @@ def _answer(
         request.scope,
         [p.part for p in answer.parts],
         sum(1 for p in answer.parts if p.new_section is not None),
-        plan.needs_more,
+        answer.needs_more,
         len(answer.notes),
         len(draft.calls),
         usage.input_tokens,

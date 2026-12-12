@@ -186,6 +186,7 @@
   "response": {
     "task": "design",
     "parts": [],
+    "needs_more": false,
     "notes": [
       "Forms are Form sections, placed from the site builder; a design cannot hold one."
     ],

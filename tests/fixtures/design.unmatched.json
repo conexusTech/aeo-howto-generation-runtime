@@ -254,6 +254,7 @@
         "description": "A minimal footer design from the stub."
       }
     ],
+    "needs_more": false,
     "notes": [
       "This is a stub design, written without a model."
     ],

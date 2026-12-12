@@ -76,6 +76,8 @@ def test_each_stub_answer_is_the_contract_with_its_audit(name: str) -> None:
     assert response.audit.prompt_version == "design-4"
     assert response.audit.organization_id == recording["request"]["organization_id"]
     assert recording["response"]["usage"]["estimated"] is False
+    # Every success says whether the ask needs more, true or false (Q1).
+    assert recording["response"]["needs_more"] is (name == "more-than-six")
 
 
 def test_a_decline_is_a_design_answer_with_no_part_a_note_and_its_usage() -> None:
@@ -124,7 +126,7 @@ def test_a_page_scope_draft_covers_the_page_with_the_layout_header_and_footer() 
 def test_more_than_six_candidates_draft_six_and_say_so() -> None:
     request, response = _answer("more-than-six")
     assert len(request["parts"]) > 6
-    assert len(response.parts) == 6
+    assert len(response.parts) == 6 and response.needs_more is True
     assert response.notes[0] == "This draft changes 6 parts; ask again for the rest."
 
 
