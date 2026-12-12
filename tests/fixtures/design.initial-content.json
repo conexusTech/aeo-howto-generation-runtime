@@ -127,25 +127,27 @@
             },
             "points": [
               {
-                "point": "Free parking"
+                "point": "free parking"
               },
               {
-                "point": "Step-free entrance"
+                "point": "step-free entrance"
               },
               {
-                "point": "Open Saturdays"
+                "point": "open Saturdays"
               }
             ]
           }
         },
-        "html": "<section class=\"desk\"><h2 data-mw-field=\"heading\" data-mw-kind=\"text\" data-mw-required></h2><img data-mw-field=\"photo\" data-mw-kind=\"image\" data-mw-label=\"Photo\"><ul data-mw-group=\"points\" data-mw-label=\"Points\"><li data-mw-field=\"point\" data-mw-kind=\"text\"></li></ul></section>",
+        "html": "<section class=\"desk\"><h2 data-mw-field=\"heading\" data-mw-kind=\"text\" data-mw-required></h2><p data-mw-field=\"intro\" data-mw-kind=\"longtext\" data-mw-label=\"Intro\" data-mw-placeholder=\"A line about the front desk.\"></p><img data-mw-field=\"photo\" data-mw-kind=\"image\" data-mw-label=\"Photo\"><ul data-mw-group=\"points\" data-mw-label=\"Points\"><li data-mw-field=\"point\" data-mw-kind=\"text\"></li></ul></section>",
         "css": ".desk { display: grid; gap: 1rem; color: var(--mw-text); }",
         "js": null,
         "description": "The front desk: its photo beside a heading and three points."
       }
     ],
     "needs_more": false,
-    "notes": [],
+    "notes": [
+      "The new section \"Front desk\" starts with 1 empty field: a draft keeps only words from the ask."
+    ],
     "audit": {
       "model_id": "anthropic.claude-sonnet-5",
       "prompt_version": "design-4",

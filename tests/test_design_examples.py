@@ -242,12 +242,12 @@ class TestAnUnmatchedAsk:
         title = fields_of(html)[0]["attrs"]
         assert "data-mw-required" in title and "data-mw-placeholder" not in title
 
-    def test_nothing_in_scope_adds_a_minimal_custom_code_section_with_the_stubs_content(self) -> None:
+    def test_nothing_in_scope_adds_a_minimal_custom_code_section_that_starts_empty(self) -> None:
         result = drafted(ask=self.ASK, parts=[])
         new = result.parts[0].new_section
         assert new is not None and (new.key, new.page_id, new.after) == ("new-section", HOME, FAQ_ID)
         assert [f["key"] for f in fields_of(result.parts[0].html)] == ["heading", "body"]
-        assert new.content == {"heading": "A heading from the stub.", "body": "Text from the stub."}
+        assert new.content == {}
 
     def test_nothing_in_scope_on_a_site_that_takes_no_new_section_is_a_decline(self) -> None:
         result = drafted(ask=self.ASK, parts=[], can_add_sections=False)

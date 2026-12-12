@@ -1674,15 +1674,19 @@ class NewDesignSection(BaseModel):
             raise ValueError(f"a new section's content is over {MAX_DESIGN_CONTENT_BYTES} bytes")
         return self
 
-    def media_ids(self) -> set[str]:
-        """Every media id its content names."""
-        leaves: list[Any] = []
+    def leaves(self) -> list[str | DesignMediaRef]:
+        """Every value its content holds, a list's entries' included."""
+        leaves: list[str | DesignMediaRef] = []
         for value in self.content.values():
             if isinstance(value, list):
                 leaves += [v for entry in value for v in entry.values()]
             else:
                 leaves.append(value)
-        return {leaf.media for leaf in leaves if isinstance(leaf, DesignMediaRef)}
+        return leaves
+
+    def media_ids(self) -> set[str]:
+        """Every media id its content names."""
+        return {leaf.media for leaf in self.leaves() if isinstance(leaf, DesignMediaRef)}
 
 
 class DesignPartDraft(BaseModel):

@@ -1124,8 +1124,6 @@ def _minimal_design(part: DesignPart | None) -> tuple[str, str]:
 
 
 _STUB_DIRECTION = "A stub direction, written without a model: the theme's colours, type and spacing as they are."
-#: What a new Custom code section the stub adds starts with: stub words, never the ask's.
-_STUB_NEW_CONTENT = {"heading": "A heading from the stub.", "body": "Text from the stub."}
 
 
 def stub_design_plan(prompt: DesignPrompt) -> DraftedDesign:
@@ -1177,8 +1175,9 @@ def stub_design_part(prompt: DesignPrompt) -> DraftedDesign:
             return DraftedDesign(answer=answer, tool_called=True, model_id=STUB_MODEL_ID)
     if target.new_section is not None:
         markup, css = _minimal_design(None)
-        answer = {"html": markup, "css": css, "description": "A minimal Custom code section from the stub.",
-                  "content": dict(_STUB_NEW_CONTENT)}
+        # No content: a draft writes no copy (D7), and the stub has no words
+        # from the ask to give, so its fields start empty.
+        answer = {"html": markup, "css": css, "description": "A minimal Custom code section from the stub."}
         return DraftedDesign(answer=answer, tool_called=True, model_id=STUB_MODEL_ID)
     part = next(p for p in request.parts if (p.part, p.section_id) == (target.part, target.section_id))
     markup, css = _minimal_design(part)

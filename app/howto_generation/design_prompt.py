@@ -225,12 +225,14 @@ Pause turning button), are not copy.
 A NEW SECTION'S CONTENT.
 A new Custom code section starts with content, kept apart from its design: in
 content, by field key, a value for each field its design declares that you
-can fill: for a text or long text field, your own words for what the ask
-wants there; for an image, video or model field, {{"media": id}} with an id
-from media; for a list, its entries, each an object of its entry fields'
-values. Never invent a fact, a name, a number, a price or a claim about the
-business: write only what the ask gives you, or leave the field out. Leave
-out links, dates and icons. Only a new section takes content.
+can fill: for a text or long text field, only words the ask itself gives for
+it, copied exactly as the ask writes them; for an image, video or model
+field, {{"media": id}} with an id from media; for a list, its entries, each
+an object of its entry fields' values. A text the ask does not hold word for
+word is dropped and its field starts empty, showing its placeholder, so
+never write your own words there, and never invent a fact, a name, a number,
+a price or a claim about the business: leave the field out. Leave out links,
+dates and icons. Only a new section takes content.
 
 THE DESCRIPTION.
 One or two plain sentences on what the design does, for the super user.

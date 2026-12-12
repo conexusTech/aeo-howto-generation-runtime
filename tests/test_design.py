@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.howto_generation import design, design_prompt, server
-from app.howto_generation.contracts import DesignResponse, DesignUsage, ErrorResponse
+from app.howto_generation.contracts import DesignMediaRef, DesignResponse, DesignUsage, ErrorResponse
 from app.howto_generation.model import CallControl, DraftedDesign, FakeChatModel, ModelCallFailed, ModelCallStopped
 from app.howto_generation.server import app, get_chat_model
 from tests.test_design_contract import (
@@ -132,7 +132,7 @@ SYSTEM_PINS = {
     # Re-pinned, not bumped: design-4 has not been deployed (fix round 1).
     "design-4": (
         "50a928d6af2cb9e9460ace5a6d9ca67fa738ad53d246cca1d81934620f0375cf",
-        "6aea79b874b09efc7985d72412c5c79dd4c6dfcaea3933292928732ba1e87551",
+        "4fc06389067ee4585411c1fd40802a3feb7aa2fcf94fa22377a73e1fee3af527",
     ),
 }
 
@@ -300,7 +300,9 @@ class TestThePrompts:
         assert "The gateway runs the check for you; you cannot run tools or a preview." in system
         assert "YOU WRITE NO COPY IN A DESIGN." in system and "A required field takes no placeholder" in system
         assert 'for an image, video or model field, {"media": id} with an id from media' in system
-        assert "Never invent a fact, a name, a number, a price or a claim about the business" in system
+        assert "never invent a fact, a name, a number, a price or a claim about the business" in system
+        assert "only words the ask itself gives for it, copied exactly as the ask writes them" in system
+        assert "A text the ask does not hold word for word is dropped and its field starts empty" in system
         assert "Only a new section takes content." in system
 
 
@@ -505,13 +507,50 @@ class TestAnchors:
 
 
 class TestANewSectionsContent:
+    STORY_ASK = "Add a section titled Our story, with our photo and a timeline from 1998."
+
     def test_a_new_section_comes_with_its_content(self) -> None:
         content = {"title": "Our story", "photo": {"media": MEDIA_ID}, "events": [{"year": "1998"}]}
-        result = run(scripted(plan_of(new_planned("story")), **{"new:story": designed(content=content)}))
+        result = run(scripted(plan_of(new_planned("story")), **{"new:story": designed(content=content)}), ask=self.STORY_ASK)
         assert isinstance(result, DesignResponse), result
         new = result.parts[0].new_section
         assert new is not None
         assert result.model_dump(mode="json")["parts"][0]["new_section"]["content"] == content
+        assert result.notes == []
+
+    def test_text_the_ask_did_not_give_is_left_empty_with_a_note(self) -> None:
+        # Q2 (D7 revised): a draft writes no copy. A text value is kept only
+        # when the ask holds it, whitespace aside; media stays; an entry left
+        # with nothing is dropped, and so is a list left with no entry.
+        content = {
+            "title": "Our\n  story",
+            "body": "Family-run since 1998, trusted by thousands.",
+            "photo": {"media": MEDIA_ID},
+            "events": [{"year": "1998", "label": "Our best year yet"}, {"label": "Founded"}],
+            "quotes": [{"quote": "Five stars!"}],
+        }
+        model = scripted(plan_of(new_planned("story"), notes=["The plan's note."]), **{"new:story": designed(content=content)})
+        result = run(model, ask=self.STORY_ASK)
+        assert isinstance(result, DesignResponse), result
+        new = result.parts[0].new_section
+        assert new is not None
+        assert new.content == {"title": "Our\n  story", "photo": DesignMediaRef(media=MEDIA_ID), "events": [{"year": "1998"}]}
+        assert result.notes == [
+            'The new section "Story" starts with 4 empty fields: a draft keeps only words from the ask.',
+            "The plan's note.",
+        ]
+
+    def test_text_a_waiting_new_section_already_holds_is_kept_when_it_is_revised(self) -> None:
+        # Its text came from an earlier ask; a revision's ask need not repeat it.
+        waiting = new_draft("story")
+        waiting["new_section"]["content"] = {"title": "Our story"}
+        content = {"title": "Our story", "body": "An invented line."}
+        model = scripted(plan_of(new_planned("story")), **{"new:story": designed(content=content)})
+        result = run(model, ask="Make it darker.", waiting=[waiting])
+        assert isinstance(result, DesignResponse), result
+        new = result.parts[0].new_section
+        assert new is not None and new.content == {"title": "Our story"}
+        assert result.notes == ['The new section "Story" starts with 1 empty field: a draft keeps only words from the ask.']
 
     def test_content_naming_media_the_person_did_not_pick_is_refused(self) -> None:
         content = {"photo": {"media": "a1b2c3d4-0000-4000-8000-0000000000ff"}}

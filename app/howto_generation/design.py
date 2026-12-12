@@ -295,6 +295,54 @@ def shape_part(request: DesignRequest, target: PlannedPart, drafted: DraftedDesi
     return draft
 
 
+def _words(text: str) -> str:
+    return " ".join(text.split())
+
+
+def kept_from_the_ask(request: DesignRequest, part: DesignPartDraft) -> tuple[DesignPartDraft, int]:
+    """A new section's content with only the text the person gave (D7, Q2):
+    a text value is kept when the ask holds it, whitespace aside, or when the
+    waiting draft of the same section already does (it came from an earlier
+    ask). Anything else is dropped, so the field starts empty and shows its
+    placeholder; an entry left with nothing goes, and so does a list left
+    with no entry. Media stays. Returns the part and how many values went."""
+    new = part.new_section
+    if new is None or not new.content:
+        return part, 0
+    waiting = next((w.new_section for w in request.waiting if w.label == part.label), None)
+    earlier = [_words(leaf) for leaf in waiting.leaves() if isinstance(leaf, str)] if waiting else []
+    # "\n" never occurs in a whitespace-normalised value, so none can match
+    # across two sources.
+    given = "\n".join([_words(request.ask), *earlier])
+    dropped = 0
+
+    def keep(value: Any) -> bool:
+        nonlocal dropped
+        if isinstance(value, str) and _words(value) not in given:
+            dropped += 1
+            return False
+        return True
+
+    content: dict[str, Any] = {}
+    for key, value in new.content.items():
+        if isinstance(value, list):
+            entries = [e for e in ({k: v for k, v in entry.items() if keep(v)} for entry in value) if e]
+            if entries:
+                content[key] = entries
+        elif keep(value):
+            content[key] = value
+    if not dropped:
+        return part, 0
+    return part.model_copy(update={"new_section": new.model_copy(update={"content": content})}), dropped
+
+
+def _emptied_note(part: DesignPartDraft, dropped: int) -> str:
+    assert part.new_section is not None
+    fields = "field" if dropped == 1 else "fields"
+    name = part.new_section.name
+    return f'The new section "{name}" starts with {dropped} empty {fields}: a draft keeps only words from the ask.'
+
+
 def _together(
     pool: ThreadPoolExecutor, jobs: list[Callable[[], Any]], deadline: float, stop: threading.Event
 ) -> tuple[list[Any], list[int], bool]:
@@ -481,6 +529,9 @@ def _answer(
     draft: _Draft, plan: Plan, parts: list[DesignPartDraft], model_id: str, settings: Settings
 ) -> DesignResponse:
     request = draft.request
+    kept = [kept_from_the_ask(request, p) for p in parts]
+    parts = [p for p, _ in kept]
+    emptied = [_emptied_note(p, dropped) for p, dropped in kept if dropped]
     usage = draft.usage()
     audit = DesignAudit(
         model_id=model_id,
@@ -493,7 +544,7 @@ def _answer(
         ],
     )
     needs_more = plan.needs_more and bool(parts)
-    notes = ([MORE_NOTE] if needs_more else []) + plan.notes
+    notes = ([MORE_NOTE] if needs_more else []) + emptied + plan.notes
     answer = DesignResponse(
         parts=parts, needs_more=needs_more, notes=notes[:MAX_DESIGN_NOTES], audit=audit, usage=usage
     )

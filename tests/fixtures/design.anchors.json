@@ -194,10 +194,7 @@
           "page_id": "5a5a5a5a-0000-4000-8000-000000000001",
           "after": "7d1c2b3a-0000-4000-8000-000000000001",
           "name": "Our story",
-          "content": {
-            "heading": "A heading from the stub.",
-            "body": "Text from the stub."
-          }
+          "content": {}
         },
         "html": "<div class=\"stub\">\n  <p data-mw-field=\"heading\" data-mw-kind=\"text\" data-mw-label=\"Heading\" data-mw-placeholder=\"Heading\"></p>\n  <div data-mw-field=\"body\" data-mw-kind=\"longtext\" data-mw-label=\"Text\" data-mw-placeholder=\"Text\"></div>\n</div>\n",
         "css": ".stub { display: grid; gap: var(--mw-space-4); }\n.stub img { width: 100%; height: auto; aspect-ratio: 4 / 3; }\n",
@@ -212,10 +209,7 @@
           "page_id": "5a5a5a5a-0000-4000-8000-000000000001",
           "after": "new:story",
           "name": "Our team",
-          "content": {
-            "heading": "A heading from the stub.",
-            "body": "Text from the stub."
-          }
+          "content": {}
         },
         "html": "<div class=\"stub\">\n  <p data-mw-field=\"heading\" data-mw-kind=\"text\" data-mw-label=\"Heading\" data-mw-placeholder=\"Heading\"></p>\n  <div data-mw-field=\"body\" data-mw-kind=\"longtext\" data-mw-label=\"Text\" data-mw-placeholder=\"Text\"></div>\n</div>\n",
         "css": ".stub { display: grid; gap: var(--mw-space-4); }\n.stub img { width: 100%; height: auto; aspect-ratio: 4 / 3; }\n",

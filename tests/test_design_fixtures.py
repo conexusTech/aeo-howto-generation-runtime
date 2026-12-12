@@ -146,6 +146,11 @@ def test_a_new_section_carries_its_initial_content() -> None:
     assert isinstance(content["heading"], str)
     assert content["photo"] == {"media": request["media"][0]["id"]}
     assert [set(entry) for entry in content["points"]] == [{"point"}] * 3
+    # The model's own line is dropped (D7): the intro starts empty, with a note.
+    assert "intro" not in content
+    assert response.notes[0] == (
+        'The new section "Front desk" starts with 1 empty field: a draft keeps only words from the ask.'
+    )
 
 
 def test_an_ask_for_new_sections_where_none_can_go_is_refused_before_any_call() -> None:

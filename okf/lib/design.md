@@ -63,7 +63,15 @@ by its `section_id`, or a new Custom code section by `new_section`
 - `content` is its initial field values by field key (D7): text (up to 4,000
   characters), `{"media": id}` for a file in `media`, or a list's entries
   (at most 50, each its fields' text or media). At most 60 keys, 64 KiB as
-  compact JSON. Only a new section carries content.
+  compact JSON. Only a new section carries content. **A draft writes no
+  copy**: a text value is kept only when the ask holds it word for word,
+  whitespace aside (case counts), or when the waiting draft of the same
+  section already does (it came from an earlier ask). Any other text is
+  dropped, so its field starts empty and shows its placeholder; an entry
+  left with nothing goes, and so does a list left with no entry. Media
+  stays. Each new section that lost a value gets a runtime note, `The new
+  section "<name>" starts with <n> empty fields: a draft keeps only words
+  from the ask.`, after the needs-more line and before the plan's notes.
 
 The gateway lays an answer over the waiting draft **by key**: a part in scope
 by `(part, section_id)`, a new section by its `key`. A waiting part the answer
@@ -170,8 +178,9 @@ runs the check; the model cannot run tools or a preview.
 **A design writes no copy.** Content stays in fields. In a Custom code design,
 a text field outside a list that is not `data-mw-required` carries
 `data-mw-placeholder`; a required one takes none. **A new section's starting
-content** is the one place the model writes text: its own words from the ask,
-media only from `media`, never an invented fact, name, number, price or claim.
+content** is the one place the model gives text: only words the ask itself
+gives, copied exactly (the runtime drops any other), media only from `media`,
+never an invented fact, name, number, price or claim.
 
 The volatile half names the data's nonce, fresh per call. The user turn carries
 everything else as one JSON object between `<data-NONCE>` tags, `<` and `>`
@@ -234,7 +243,8 @@ otherwise a new section `new-section`; otherwise a decline. A part: the
 example's files as sent, or a minimal design (the layout's slots, the header's
 menu inside its `header` enhancer, the footer's forms slot and required
 fields, every field of a section with its records slot and enhancers, a date
-field as a `<time>`, an icon as a `<span>`), and a new section's stub content.
+field as a `<time>`, an icon as a `<span>`); a new section starts with no
+content, its fields empty.
 Every stub design-3 draft passed the gateway's check when run by hand
 (2026-12-12, rules at sha256 `7910b323…`, all 79 drafts of set 2.3.0); the
 design-4 stub draws the same designs. **It never copies the ask into a design.**

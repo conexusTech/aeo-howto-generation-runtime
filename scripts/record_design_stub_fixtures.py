@@ -38,7 +38,8 @@ design.anchors.json               a scripted plan adding two new sections
                                   first
 design.initial-content.json       a scripted plan and part adding a new
                                   section with its starting content: text, a
-                                  picked image, a list's entries
+                                  picked image, a list's entries, and a line
+                                  not in the ask, dropped with its note
 design.new-sections-unavailable.json
                                   an ask for a new section on a site without
                                   Custom code: refused before any call
@@ -231,20 +232,24 @@ _SCRIPTED: dict[str, dict[str, Any]] = {
 
 def _front_desk(request: dict[str, Any]) -> Any:
     """HAND-WRITTEN: the front desk section, its content in the ask's own
-    words and the image the person picked."""
+    words and the image the person picked, and one line of the model's own
+    that the runtime drops (D7: a draft writes no copy), with its note."""
     from app.howto_generation.contracts import TokenUsage
     from app.howto_generation.model import DraftedDesign
 
     html = (
         '<section class="desk"><h2 data-mw-field="heading" data-mw-kind="text" data-mw-required></h2>'
+        '<p data-mw-field="intro" data-mw-kind="longtext" data-mw-label="Intro"'
+        ' data-mw-placeholder="A line about the front desk."></p>'
         '<img data-mw-field="photo" data-mw-kind="image" data-mw-label="Photo">'
         '<ul data-mw-group="points" data-mw-label="Points">'
         '<li data-mw-field="point" data-mw-kind="text"></li></ul></section>'
     )
     content = {
         "heading": "Welcome in",
+        "intro": "Our friendly team is here to help you every day.",
         "photo": {"media": request["media"][0]["id"]},
-        "points": [{"point": "Free parking"}, {"point": "Step-free entrance"}, {"point": "Open Saturdays"}],
+        "points": [{"point": "free parking"}, {"point": "step-free entrance"}, {"point": "open Saturdays"}],
     }
     answer = {
         "html": html,
