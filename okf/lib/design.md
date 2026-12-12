@@ -239,7 +239,7 @@ from the characters streamed so far (text, thinking and partial tool JSON) at
 `STREAMED_CHARS_PER_TOKEN` (4) characters a token, never below the provider's
 count, and marks it `estimated`. Four is English prose; markup and JSON run
 nearer three, and thinking the API summarises or omits never streams in full,
-so the estimate is a lower bound. `spent` is marked `estimated` from the
+so the estimate is in practice a lower bound. `spent` is marked `estimated` from the
 moment a call opens, before any event, until the provider reports: a call
 still waiting for the provider after the grace may have been billed for its
 input, so the draft's usage carries the mark. A billed call that ends with no answer raises `ModelCallFailed` carrying
@@ -250,8 +250,10 @@ to two, with backoff, on a connection error, a timeout, 408, 409, 429 or 5xx,
 before an answer starts streaming: they absorb Bedrock's throttling, which a
 draft of up to seven calls at once meets. An attempt the provider billed but
 never answered (it read the prompt, then the connection failed) is retried,
-and its input appears in no usage. Rare; about $0.05 to $0.20 for a design
-call. Turning the retries off would trade that for drafts failing on
+and its input appears in no usage. Rare; in the worst case, a retried plan
+call that misses the cache, about $0.45 to $0.75 (a prompt at the 600,000
+character cap is 150,000 to 200,000 tokens; the model's price is not in this
+code). So a recorded usage is in practice a lower bound. Turning the retries off would trade that for drafts failing on
 throttling.
 
 ## The stub

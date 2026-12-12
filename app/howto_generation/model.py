@@ -146,9 +146,10 @@ class CallControl:
     input as the provider reported it when the stream began, and the output
     the provider reports only in its last event (`message_delta`), so until
     then it is ESTIMATED from the characters streamed so far
-    (`STREAMED_CHARS_PER_TOKEN`) and marked `estimated`, a lower bound. A
-    call stopped mid-answer therefore reports a counted lower bound, never
-    the one output token the stream's opening event carries."""
+    (`STREAMED_CHARS_PER_TOKEN`) and marked `estimated`, in practice a
+    lower bound. A call stopped mid-answer therefore reports a counted
+    estimate, never the one output token the stream's opening event
+    carries."""
 
     stop: threading.Event = field(default_factory=threading.Event)
     deadline: float | None = None
@@ -1589,7 +1590,11 @@ class BedrockChatModel(ChatModel):
         # starts streaming; they absorb Bedrock's throttling. Their cost: an
         # attempt the provider billed but never answered (it read the prompt,
         # then the connection failed) is retried, and its input is billed with
-        # no usage to record. Rare; about $0.05 to $0.20 for a design call.
+        # no usage to record. Rare; in the worst case, a retried plan call
+        # that misses the cache, about $0.45 to $0.75 (a prompt at the
+        # 600,000-character cap is 150,000 to 200,000 tokens; the model's
+        # price is not in this code). So a recorded usage is in practice a
+        # lower bound.
         self._client = AnthropicBedrockMantle(aws_region=aws_region)
         self._model_id = model_id
         self._max_tokens = max_tokens
