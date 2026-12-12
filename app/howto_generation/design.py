@@ -80,6 +80,7 @@ MODEL_OUTPUT_INVALID = "MODEL_OUTPUT_INVALID"
 GENERATION_FAILED = "GENERATION_FAILED"
 #: D8: the site's template set has no Custom code, and the ask needs a new section.
 NEW_SECTIONS_UNAVAILABLE = "NEW_SECTIONS_UNAVAILABLE"
+TIMED_OUT = "TIMED_OUT"
 
 #: The runtime's own line when the ask needs more than one draft (D2).
 MORE_NOTE = f"This draft changes {MAX_DESIGN_DRAFT_PARTS} parts; ask again for the rest."
@@ -270,7 +271,7 @@ def shape_part(request: DesignRequest, target: PlannedPart, drafted: DraftedDesi
 
 
 async def _together(
-    pool: ThreadPoolExecutor, jobs: list[Callable[[], Any]], deadline: float | None, stop: threading.Event
+    pool: ThreadPoolExecutor, jobs: list[Callable[[], Any]], deadline: float, stop: threading.Event
 ) -> tuple[list[Any], bool]:
     """Run `jobs` at once on `pool`. Each job's result or the exception it
     raised, in order (None for one still running after the grace), and
@@ -279,7 +280,7 @@ async def _together(
     and report what they spent."""
     loop = asyncio.get_running_loop()
     futures = [loop.run_in_executor(pool, job) for job in jobs]
-    wait = None if deadline is None else max(0.0, deadline - time.monotonic())
+    wait = max(0.0, deadline - time.monotonic())
     _, pending = await asyncio.wait(futures, timeout=wait, return_when=asyncio.FIRST_EXCEPTION)
     timed_out = bool(pending) and not any(f.done() and f.exception() is not None for f in futures)
     if pending:
@@ -317,6 +318,10 @@ class _Draft:
         )
         return ErrorResponse(error_code=code, message=message, usage=usage)
 
+    def timed_out(self, what: str) -> ErrorResponse:
+        message = "the draft ran out of time: every call was stopped inside the gateway's timeout"
+        return self.refused(TIMED_OUT, message, log=f"the deadline, in {what}")
+
     def failed(self, failure: BaseException, what: str) -> ErrorResponse:
         """The answer to the call that failed first."""
         if isinstance(failure, OutOfShape):
@@ -348,7 +353,15 @@ def handle(request: DesignRequest, *, model: ChatModel, settings: Settings) -> D
     return asyncio.run(_handle(request, model=model, settings=settings))
 
 
+def _deadline(request: DesignRequest, settings: Settings) -> float:
+    """When the draft stops (D4): the gateway's timeout for it, less a margin
+    that leaves time to answer before the gateway gives up."""
+    timeout = request.timeout_seconds or settings.HOWTO_GENERATION_DESIGN_TIMEOUT_SECONDS
+    return time.monotonic() + timeout - settings.HOWTO_GENERATION_DESIGN_DEADLINE_MARGIN_SECONDS
+
+
 async def _handle(request: DesignRequest, *, model: ChatModel, settings: Settings) -> DesignResponse | ErrorResponse:
+    deadline = _deadline(request, settings)
     draft = _Draft(request=request, calls=[])
     if not request.can_add_sections and asks_for_new_sections(request.ask):
         # D8: answered before any spend, so with no usage.
@@ -368,18 +381,19 @@ async def _handle(request: DesignRequest, *, model: ChatModel, settings: Setting
         # context: refused before any spend, as the gateway's own bad body is.
         return _too_big(draft, plan_prompt, "the plan")
 
-    deadline: float | None = None
     stop = threading.Event()
     pool = ThreadPoolExecutor(max_workers=1 + MAX_DESIGN_DRAFT_PARTS, thread_name_prefix="design")
     try:
         plan_control = CallControl(stop=stop, deadline=deadline)
         draft.calls.append((None, plan_control))
-        (planned,), _ = await _together(
+        (planned,), timed_out = await _together(
             pool,
             [lambda: shape_plan(request, model.plan_design(prompt=plan_prompt, control=plan_control))],
             deadline,
             stop,
         )
+        if timed_out:
+            return draft.timed_out("the plan")
         if isinstance(planned, BaseException):
             return draft.failed(planned, "the plan")
         plan: Plan = planned
@@ -398,7 +412,9 @@ async def _handle(request: DesignRequest, *, model: ChatModel, settings: Setting
             control = CallControl(stop=stop, deadline=deadline)
             draft.calls.append((prompt.target.label, control))
             jobs.append(_part_job(request, model, prompt, control))
-        outcomes, _ = await _together(pool, jobs, deadline, stop)
+        outcomes, timed_out = await _together(pool, jobs, deadline, stop)
+        if timed_out:
+            return draft.timed_out("the parts")
         failed = _failure(outcomes)
         if failed is not None:
             return draft.failed(outcomes[failed], f"the {plan.parts[failed].part} part")

@@ -17,6 +17,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Iterator
 from html.parser import HTMLParser
 from pathlib import Path
@@ -497,6 +498,13 @@ class TestAStoppedCall:
             bedrock.draft_design_part(prompt=_part_prompt(), control=control)
         assert exc.value.usage.input_tokens == 4 and control.spent.input_tokens == 4
         assert streams[0].closed
+
+    def test_a_call_with_a_deadline_waits_for_the_model_no_longer_than_the_time_left(self) -> None:
+        bedrock, calls, _ = _bedrock_with([_prose(), _tool(PART)])
+        before = time.monotonic()
+        bedrock.draft_design_part(prompt=_part_prompt(), control=CallControl(deadline=before + 100))
+        assert [round(c["timeout"]) for c in calls] == [100, 100]
+        assert all(c["timeout"] <= 100 for c in calls)
 
     def test_a_call_told_to_stop_before_it_starts_sends_nothing(self) -> None:
         control = CallControl()

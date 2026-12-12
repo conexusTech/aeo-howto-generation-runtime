@@ -23,6 +23,11 @@ design.model-output-invalid.json  a scripted plan choosing the header, which
 design.decline.json               a scripted plan declining an ask for a
                                   form, which the rules make impossible: no
                                   part, one note, its usage
+design.deadline.json              the unmatched request with the gateway's
+                                  timeout: a scripted plan, the hero
+                                  answering, the footer still running at the
+                                  deadline (shortened for the recording):
+                                  TIMED_OUT with all three calls' usage
 ```
 
 Every request is contract design-4: the scope, whether the site can take new
@@ -47,15 +52,18 @@ No model, no network: every answer comes from `FakeChatModel`.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
+import time
 import sys
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "fixtures"
 
-NAMES = ("example-header", "new-section", "unmatched", "model-output-invalid", "decline")
+NAMES = ("example-header", "new-section", "unmatched", "model-output-invalid", "decline", "deadline")
 REQUEST_OF = {name: name for name in NAMES} | {"model-output-invalid": "unmatched"}
 
 #: The configured model id the recordings are made under.
@@ -79,6 +87,8 @@ def build_request(name: str) -> dict[str, Any]:
     if name == "decline":
         return payload(ask="Add a form under the hero that emails us what people type.", parts=[hero_part()])
     footer = site_parts()[2]
+    if name == "deadline":
+        return payload(ask="Make it calmer.", parts=[hero_part(), footer], timeout_seconds=480)
     return payload(ask="Make it calmer.", parts=[hero_part(), footer])
 
 
@@ -105,13 +115,54 @@ def respond(request: dict[str, Any], name: str) -> dict[str, Any]:
         note = "Forms are Form sections, placed from the site builder; a design cannot hold one."
         usage = TokenUsage(input_tokens=40800, output_tokens=420, cache_read_tokens=0, cache_write_tokens=38900)
         plan = DraftedDesign(answer={"parts": [], "notes": [note]}, tool_called=True, model_id=MODEL_ID, usage=usage)
-    result = design.handle(
-        DesignRequest.model_validate(request),
-        model=FakeChatModel(design_plan=plan),
-        settings=Settings(HOWTO_GENERATION_MODEL_ID=MODEL_ID, HOWTO_GENERATION_BUILD_VERSION=""),
-    )
+    model = FakeChatModel(design_plan=plan)
+    clock: contextlib.AbstractContextManager[Any] = contextlib.nullcontext()
+    if name == "deadline":
+        model = _past_the_deadline()
+        # The clock is shortened so the recording takes a second, not 450.
+        clock = mock.patch.object(design, "_deadline", lambda request, settings: time.monotonic() + 0.3)
+    with clock:
+        result = design.handle(
+            DesignRequest.model_validate(request),
+            model=model,
+            settings=Settings(HOWTO_GENERATION_MODEL_ID=MODEL_ID, HOWTO_GENERATION_BUILD_VERSION=""),
+        )
     answer: dict[str, Any] = result.model_dump(mode="json")
     return answer
+
+
+def _past_the_deadline() -> Any:
+    """HAND-WRITTEN: a plan choosing the hero and the footer; the hero
+    answers, and the footer is still running at the deadline, having read its
+    prompt and begun to answer, until it is told to stop."""
+    from app.howto_generation.contracts import TokenUsage
+    from app.howto_generation.design_prompt import DesignPrompt
+    from app.howto_generation.model import CallControl, DraftedDesign, FakeChatModel, ModelCallStopped
+    from tests.test_design_contract import HERO_ID
+
+    plan_usage = TokenUsage(input_tokens=41200, output_tokens=900, cache_read_tokens=0, cache_write_tokens=38900)
+    hero_usage = TokenUsage(input_tokens=9000, output_tokens=7000, cache_read_tokens=38900, cache_write_tokens=0)
+    footer_usage = TokenUsage(input_tokens=8000, output_tokens=2400, cache_read_tokens=38900, cache_write_tokens=0)
+    plan = {
+        "direction": "Calm and quiet.",
+        "parts": [
+            {"part": "section", "section_id": HERO_ID, "brief": "A calmer hero."},
+            {"part": "footer", "brief": "A calmer footer."},
+        ],
+    }
+
+    class PastTheDeadline(FakeChatModel):
+        def draft_design_part(self, *, prompt: DesignPrompt, control: CallControl) -> DraftedDesign:
+            assert prompt.target is not None
+            if prompt.target.label != "footer":
+                drafted = super().draft_design_part(prompt=prompt, control=control)
+                control.spent = hero_usage
+                return drafted
+            control.spent = footer_usage
+            control.stop.wait(5)
+            raise ModelCallStopped("design part", control.spent)
+
+    return PastTheDeadline(design_plan=DraftedDesign(answer=plan, tool_called=True, model_id=MODEL_ID, usage=plan_usage))
 
 
 def fixture_path(name: str) -> Path:

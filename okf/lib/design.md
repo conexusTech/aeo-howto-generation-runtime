@@ -41,6 +41,7 @@ Request:
 | `theme` | At most 300 `--mw-` custom properties and their values |
 | `media` | At most forty picked media files: `id`, `kind`, `alt`, `name` |
 | `previous` | At most 200 check reasons for the last draft: `part`, `file`, `line`, `rule`, `message`. A part is `layout`, `header`, `footer`, a section id, or `new:<key>` for a new section of the waiting draft |
+| `timeout_seconds` | Optional, 60–900: the gateway's own timeout for this draft. Absent, `HOWTO_GENERATION_DESIGN_TIMEOUT_SECONDS` (480) stands in |
 | `waiting` | At most 40 parts: the draft being redrafted or revised, in the answer's part shape; each one in scope, a waiting new section on a page in scope, its key once |
 
 Design files are capped in UTF-8 bytes at the gateway's limits: `html` and
@@ -101,6 +102,17 @@ part's failure with every call's usage so far.
 **The prompt is capped per call.** A plan prompt over 600,000 characters
 answers `INVALID_REQUEST` before any call; a part prompt over it answers
 `INVALID_REQUEST` after the plan, carrying the plan's usage.
+
+## The deadline (D4)
+
+The runtime stops `HOWTO_GENERATION_DESIGN_DEADLINE_MARGIN_SECONDS` (30, from
+10 to 50) inside the gateway's timeout, counted from when the request is
+handled. Every call carries the deadline: the model is waited for no longer
+than the time left, and at the deadline each call is told to stop, closes its
+stream and reports what it spent, within 10 seconds; a call that does not is
+not waited for. The answer is `TIMED_OUT` with every call's usage so far, so
+the gateway records the spend as measured. With the defaults a draft stops at
+450 seconds and answers by 460, inside the gateway's 480.
 
 ## New sections where none can go (D8)
 

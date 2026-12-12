@@ -20,7 +20,7 @@ from app.howto_generation.contracts import DesignRequest, DesignResponse
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
-NAMES = ("example-header", "new-section", "unmatched", "model-output-invalid", "decline")
+NAMES = ("example-header", "new-section", "unmatched", "model-output-invalid", "decline", "deadline")
 
 
 def _recorder() -> ModuleType:
@@ -45,7 +45,7 @@ def test_the_recordings_are_byte_equal_to_what_the_handler_answers_now() -> None
     )
 
 
-def test_the_recordings_are_these_five() -> None:
+def test_the_recordings_are_these() -> None:
     assert RECORDER.NAMES == NAMES
 
 
@@ -81,3 +81,13 @@ def test_the_refusal_carries_its_usage() -> None:
     assert response["error_code"] == "MODEL_OUTPUT_INVALID"
     assert "(unknown_part)" in response["message"]
     assert response["usage"]["input_tokens"] > 0
+
+
+def test_the_deadline_failure_carries_every_calls_usage() -> None:
+    recording = _load("deadline")
+    assert recording["request"]["timeout_seconds"] == 480
+    response = recording["response"]
+    assert set(response) == {"error_code", "message", "usage"}
+    assert response["error_code"] == "TIMED_OUT"
+    # The plan's, the part that answered, and the part stopped mid-call.
+    assert response["usage"]["input_tokens"] == 41200 + 9000 + 8000

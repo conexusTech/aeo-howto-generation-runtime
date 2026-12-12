@@ -66,6 +66,14 @@ class Settings(BaseSettings):
     #: reason above; the same ceiling of 2000 holds.
     HOWTO_GENERATION_REVIEW_REPLY_MAX_TOKENS: int = Field(default=1500, ge=256, le=2000)
 
+    #: `task: "design"` (D4): the gateway's timeout for one draft, used when
+    #: the request carries none, and how far inside it the runtime stops its
+    #: calls and answers with what they spent. The margin outlasts the 10 s a
+    #: stopped call is given to report, and stays under the shortest timeout a
+    #: request may carry (60 s), so a draft always has time to start.
+    HOWTO_GENERATION_DESIGN_TIMEOUT_SECONDS: int = Field(default=480, ge=60, le=900)
+    HOWTO_GENERATION_DESIGN_DEADLINE_MARGIN_SECONDS: int = Field(default=30, ge=10, le=50)
+
     #: The build serving a request, echoed in the audit record.
     #:
     #: Stamped at deploy time from the image tag (the git SHA), so it identifies

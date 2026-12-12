@@ -572,6 +572,115 @@ class TestWholeOrNothing:
         assert "section part" in result.message
 
 
+class TestTheDeadline:
+    """D4: the runtime stops a margin inside the gateway's timeout and answers
+    with what it spent. The clock is shortened here (`design._deadline`); the
+    model is scripted, as the stub's own calls answer at once."""
+
+    PARTIAL = TokenUsage(input_tokens=8000, output_tokens=120)
+
+    def test_the_deadline_is_the_gateways_timeout_less_the_margin(self) -> None:
+        for overrides, budget in (({"timeout_seconds": 120}, 90), ({}, 450)):
+            before = time.monotonic()
+            deadline = design._deadline(request(**overrides), SETTINGS)
+            assert before + budget <= deadline <= time.monotonic() + budget
+
+    def test_the_default_fits_a_480_second_gateway_timeout_and_the_margin_outlasts_the_grace(self) -> None:
+        defaults = Settings()
+        assert (defaults.HOWTO_GENERATION_DESIGN_TIMEOUT_SECONDS, defaults.HOWTO_GENERATION_DESIGN_DEADLINE_MARGIN_SECONDS) == (480, 30)
+        assert defaults.HOWTO_GENERATION_DESIGN_DEADLINE_MARGIN_SECONDS > design.STOP_GRACE_SECONDS
+        for bad in ({"HOWTO_GENERATION_DESIGN_TIMEOUT_SECONDS": 59}, {"HOWTO_GENERATION_DESIGN_DEADLINE_MARGIN_SECONDS": 9},
+                    {"HOWTO_GENERATION_DESIGN_DEADLINE_MARGIN_SECONDS": 51}):
+            with pytest.raises(ValueError):
+                Settings(**bad)
+
+    @staticmethod
+    def _shortened(monkeypatch: pytest.MonkeyPatch, seconds: float = 0.3) -> None:
+        monkeypatch.setattr(design, "_deadline", lambda req, settings: time.monotonic() + seconds)
+
+    def _slow(self, label: str) -> type[FakeChatModel]:
+        partial = self.PARTIAL
+
+        class Slow(FakeChatModel):
+            deadlines: list[float | None] = []
+
+            def draft_design_part(self, *, prompt: design_prompt.DesignPrompt, control: CallControl) -> DraftedDesign:
+                assert prompt.target is not None
+                self.deadlines.append(control.deadline)
+                if prompt.target.label != label:
+                    control.spent = PART_USAGE
+                    return designed()
+                control.spent = partial
+                if not control.stop.wait(5):
+                    raise AssertionError("never told to stop")
+                raise ModelCallStopped("design part", control.spent)
+
+        return Slow
+
+    def test_at_the_deadline_every_call_is_stopped_and_the_answer_carries_what_every_call_spent(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._shortened(monkeypatch)
+        model = self._slow("footer")(design_plan=plan_of(planned(), planned(part="footer", section_id=None)))
+        started = time.monotonic()
+        result = run(model, ask=HOSTILE_ASK)
+        assert time.monotonic() - started < 3
+        assert isinstance(result, ErrorResponse)
+        assert (result.error_code, result.usage) == ("TIMED_OUT", PLAN_USAGE + PART_USAGE + self.PARTIAL)
+        assert "ASK-SENTINEL" not in result.message
+        assert set(result.model_dump()) == {"error_code", "message", "usage"}
+
+    def test_every_call_is_given_the_deadline(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        fixed = time.monotonic() + 100
+        monkeypatch.setattr(design, "_deadline", lambda req, settings: fixed)
+        model = self._slow("none")(design_plan=plan_of(planned(), planned(part="footer", section_id=None)))
+        assert isinstance(run(model), DesignResponse)
+        assert model.deadlines == [fixed, fixed]
+
+    def test_a_plan_past_the_deadline_is_stopped_and_no_part_is_called(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._shortened(monkeypatch)
+        partial = self.PARTIAL
+
+        class SlowPlan(FakeChatModel):
+            def plan_design(self, *, prompt: design_prompt.DesignPrompt, control: CallControl) -> DraftedDesign:
+                control.spent = partial
+                if not control.stop.wait(5):
+                    raise AssertionError("never told to stop")
+                raise ModelCallStopped("design plan", control.spent)
+
+        model = SlowPlan(design_plan=plan_of(planned()))
+        result = run(model)
+        assert isinstance(result, ErrorResponse)
+        assert (result.error_code, result.usage) == ("TIMED_OUT", partial)
+        assert model.design_part_calls == []
+
+    def test_a_call_that_does_not_stop_is_waited_for_only_the_grace_and_counted_as_far_as_it_got(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._shortened(monkeypatch)
+        monkeypatch.setattr(design, "STOP_GRACE_SECONDS", 0.2)
+        release = threading.Event()
+        partial = self.PARTIAL
+
+        class Deaf(FakeChatModel):
+            def draft_design_part(self, *, prompt: design_prompt.DesignPrompt, control: CallControl) -> DraftedDesign:
+                control.spent = partial
+                release.wait(5)
+                return designed()
+
+        started = time.monotonic()
+        try:
+            result = run(Deaf(design_plan=plan_of(planned())))
+        finally:
+            release.set()
+        assert time.monotonic() - started < 2
+        assert isinstance(result, ErrorResponse)
+        assert (result.error_code, result.usage) == ("TIMED_OUT", PLAN_USAGE + partial)
+
+    def test_the_request_may_carry_the_gateways_timeout(self) -> None:
+        assert isinstance(run(scripted(plan_of(planned())), timeout_seconds=480), DesignResponse)
+
+
 class TestNewSectionsUnavailable:
     @pytest.mark.parametrize(
         "ask",
