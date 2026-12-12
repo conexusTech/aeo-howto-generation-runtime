@@ -55,6 +55,7 @@ from app.howto_generation.contracts import (
     MAX_DESIGN_NOTES,
     DesignAudit,
     DesignCall,
+    DesignMediaRef,
     DesignPartDraft,
     DesignRequest,
     DesignResponse,
@@ -149,9 +150,19 @@ def _answered(drafted: DraftedDesign, what: str) -> dict[str, Any]:
     return drafted.answer
 
 
+#: The only words a validation location may name (S2): our own field names.
+_FIELD_NAMES = frozenset().union(
+    PlannedPart.model_fields, DesignPartDraft.model_fields, NewDesignSection.model_fields, DesignMediaRef.model_fields
+)
+
+
 def _invalid(what: str, exc: ValidationError) -> OutOfShape:
-    # Locations only: pydantic's messages quote the model's text.
-    where = sorted({".".join(str(x) for x in e["loc"]) for e in exc.errors()})[:5]
+    # Locations only: pydantic's messages quote the model's text. And a
+    # location's segments only as positions or our own field names: a content
+    # key, or a key inside a value, is the model's text too, so it is `*`.
+    where = sorted(
+        {".".join(str(x) if isinstance(x, int) or x in _FIELD_NAMES else "*" for x in e["loc"]) for e in exc.errors()}
+    )[:5]
     return OutOfShape("invalid_part", f"{what} failed validation at {', '.join(where)}")
 
 

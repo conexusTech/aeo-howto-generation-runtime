@@ -174,7 +174,10 @@ to 4,000 characters and a brief to 2,000.
 Each part: not cut off, the tool called, allowlisted to its keys, within the
 byte caps, with a description (`invalid_part`), and content naming only media
 in `media` (`unknown_media`). A failure is `MODEL_OUTPUT_INVALID (<check>)`
-naming the plan or the part, carrying the usage spent. Ids, counts, part
+naming the plan or the part, carrying the usage spent. An `invalid_part`
+message names where validation failed by our own field names and positions
+only: a content key, or any key inside a value, is the model's text and is
+written `*` (`new_section.content.*`). Ids, counts, part
 kinds, check names and token counts are logged, never text. 🔴 **Every design
 rule is the gateway's check.**
 
