@@ -27,7 +27,8 @@ design.deadline.json              the unmatched request with the gateway's
                                   timeout: a scripted plan, the hero
                                   answering, the footer still running at the
                                   deadline (shortened for the recording):
-                                  TIMED_OUT with all three calls' usage
+                                  TIMED_OUT with all three calls' usage,
+                                  marked estimated
 design.page-scope.json            one page in scope with the layout, the
                                   header and the footer: a minimal design each
 design.more-than-six.json         eight parts in scope: the first six
@@ -258,14 +259,15 @@ def _front_desk(request: dict[str, Any]) -> Any:
 def _past_the_deadline() -> Any:
     """HAND-WRITTEN: a plan choosing the hero and the footer; the hero
     answers, and the footer is still running at the deadline, having read its
-    prompt and begun to answer, until it is told to stop."""
-    from app.howto_generation.contracts import TokenUsage
+    prompt and begun to answer, until it is told to stop: its output is the
+    estimate a stopped call reports (B1)."""
+    from app.howto_generation.contracts import DesignUsage, TokenUsage
     from app.howto_generation.design_prompt import DesignPrompt
     from app.howto_generation.model import CallControl, DraftedDesign, FakeChatModel, ModelCallStopped
     from tests.test_design_contract import HERO_ID
 
     hero_usage = TokenUsage(input_tokens=9000, output_tokens=7000, cache_read_tokens=38900, cache_write_tokens=0)
-    footer_usage = TokenUsage(input_tokens=8000, output_tokens=2400, cache_read_tokens=38900, cache_write_tokens=0)
+    footer_usage = DesignUsage(input_tokens=8000, output_tokens=2400, cache_read_tokens=38900, estimated=True)
     plan = {
         "direction": "Calm and quiet.",
         "parts": [

@@ -66,7 +66,8 @@
   `scripts/record_design_stub_fixtures.py` (the stub's three, the refusal a
   scripted plan choosing a part not in scope gets, with its usage, and a
   scripted decline: no part, one note, its usage, and a draft stopped at its
-  deadline, `TIMED_OUT` with every call's usage; one page in scope; eight
+  deadline, `TIMED_OUT` with every call's usage, the stopped call's output
+  estimated (`usage.estimated` true); one page in scope; eight
   parts in scope, six drafted with the note that says so; two new sections
   anchored to each other; a new section with its starting content; and an
   ask for a new section where none can go, refused before any call). The

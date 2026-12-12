@@ -40,6 +40,7 @@ from app.howto_generation.contracts import (
     DesignField,
     DesignPart,
     DesignRequest,
+    DesignUsage,
     Section,
     SectionItemField,
     SectionTemplateField,
@@ -139,12 +140,17 @@ class CallControl:
     `stop` asks the call to stop: it is read between streamed events, and the
     stream is closed so the model stops generating. `deadline`
     (`time.monotonic()`) bounds each request's wait for the provider. `spent`
-    is what the call has spent so far, kept current as it streams, so a draft
-    stopped mid-call still reports the tokens really used."""
+    is what the call has spent so far, kept current as it streams (B1): the
+    input as the provider reported it when the stream began, and the output
+    the provider reports only in its last event (`message_delta`), so until
+    then it is ESTIMATED from the characters streamed so far
+    (`STREAMED_CHARS_PER_TOKEN`) and marked `estimated`, a lower bound. A
+    call stopped mid-answer therefore reports a counted lower bound, never
+    the one output token the stream's opening event carries."""
 
     stop: threading.Event = field(default_factory=threading.Event)
     deadline: float | None = None
-    spent: TokenUsage = field(default_factory=TokenUsage)
+    spent: TokenUsage = field(default_factory=DesignUsage)
 
 
 class DraftedTalkTrack(BaseModel):
@@ -2178,19 +2184,55 @@ def _waiting_at_most(control: CallControl | None) -> dict[str, Any]:
     return {"timeout": max(1.0, control.deadline - time.monotonic())}
 
 
+#: Characters of streamed output counted as one token, for a call stopped
+#: before the provider reported its output (B1). About four is English prose;
+#: markup, CSS and tool JSON run nearer three, and thinking the API summarises
+#: or omits never streams in full, so the estimate is a LOWER BOUND, and the
+#: gateway records it as one.
+STREAMED_CHARS_PER_TOKEN = 4
+#: The streamed deltas that are output, and the field each carries it in. A
+#: thinking block's signature is not output.
+_DELTA_TEXT = {"text_delta": "text", "thinking_delta": "thinking", "input_json_delta": "partial_json"}
+
+
+def _streamed_chars(event: Any) -> int:
+    """The output characters one raw stream event carries. The SDK's derived
+    events (`text`, `thinking`, `input_json`) repeat a delta and are not
+    counted."""
+    if getattr(event, "type", None) != "content_block_delta":
+        return 0
+    name = _DELTA_TEXT.get(getattr(event.delta, "type", ""))
+    return len(getattr(event.delta, name, "") or "") if name else 0
+
+
+def _so_far(snapshot: Any, chars: int, reported: bool) -> DesignUsage:
+    """A streaming call's usage: the provider's own once `message_delta`
+    reported the output; before that, the input it reported and the output
+    estimated from `chars`, never below the provider's count, marked."""
+    usage = _usage_from_response(snapshot).model_dump()
+    if reported:
+        return DesignUsage(**usage)
+    usage["output_tokens"] = max(usage["output_tokens"], -(-chars // STREAMED_CHARS_PER_TOKEN))
+    return DesignUsage(**usage, estimated=True)
+
+
 def _read(stream: Any, control: CallControl | None, before: TokenUsage, label: str) -> Any:
     """One streamed call's final message. With a `control`, read event by
-    event: `control.spent` is `before` plus what this call has spent so far,
-    and a stop raises `ModelCallStopped` inside the stream's `with`, which
-    closes it."""
+    event: `control.spent` is `before` plus what this call has spent so far
+    (`_so_far`: its output estimated until the provider reports it), and a
+    stop raises `ModelCallStopped` inside the stream's `with`, which closes
+    it."""
     if control is None:
         return stream.get_final_message()
-    for _ in stream:
-        control.spent = before + _usage_from_response(stream.current_message_snapshot)
+    chars, reported = 0, False
+    for event in stream:
+        chars += _streamed_chars(event)
+        reported = reported or getattr(event, "type", None) == "message_delta"
+        control.spent = before + _so_far(stream.current_message_snapshot, chars, reported)
         if control.stop.is_set():
             raise ModelCallStopped(label, control.spent)
     response = stream.get_final_message()
-    control.spent = before + _usage_from_response(response)
+    control.spent = before + _so_far(response, chars, True)
     return response
 
 

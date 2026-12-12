@@ -25,6 +25,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    SerializeAsAny,
     SerializerFunctionWrapHandler,
     field_validator,
     model_serializer,
@@ -249,6 +250,23 @@ class TokenUsage(BaseModel):
         )
 
 
+class DesignUsage(TokenUsage):
+    """A design draft's usage (B1): `estimated` is true when a call was
+    stopped before the provider reported its output, which is then counted
+    from what the call streamed (`model.STREAMED_CHARS_PER_TOKEN`) and is a
+    lower bound. A sum is estimated when any part of it is."""
+
+    estimated: bool = False
+
+    def __add__(self, other: TokenUsage) -> DesignUsage:
+        total = TokenUsage.__add__(self, other)
+        estimated = self.estimated or (isinstance(other, DesignUsage) and other.estimated)
+        return DesignUsage(**total.model_dump(), estimated=estimated)
+
+    # `TokenUsage + DesignUsage` is a DesignUsage too, and keeps the mark.
+    __radd__ = __add__
+
+
 class GenerationResponse(BaseModel):
     model_config = _OUTBOUND
 
@@ -282,7 +300,9 @@ class ErrorResponse(BaseModel):
     #: settles what was spent measured rather than guessing (review round 1,
     #: Q-S6; security S1). Absent otherwise, and then left OUT of the body, so
     #: every other answer is the two keys it always was.
-    usage: TokenUsage | None = None
+    #: A design's carries `estimated` (`DesignUsage`), so it is serialised as
+    #: the instance it is, not as the declared type.
+    usage: SerializeAsAny[TokenUsage] | None = None
 
     @model_serializer(mode="wrap")
     def _no_usage_key_when_absent(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
@@ -1795,7 +1815,7 @@ class DesignCall(BaseModel):
     call: Literal["plan", "part"]
     #: The part a part call drafted, as `part_label` names it; null for the plan.
     part: str | None = None
-    usage: TokenUsage
+    usage: DesignUsage
 
 
 class DesignAudit(BaseModel):
@@ -1826,8 +1846,8 @@ class DesignResponse(BaseModel):
         default_factory=list, max_length=MAX_DESIGN_NOTES
     )
     audit: DesignAudit
-    #: Every call's usage, summed.
-    usage: TokenUsage = Field(default_factory=TokenUsage)
+    #: Every call's usage, summed; `estimated` when any call's output was.
+    usage: DesignUsage = Field(default_factory=DesignUsage)
 
     @model_validator(mode="after")
     def _parts_or_a_decline(self) -> DesignResponse:

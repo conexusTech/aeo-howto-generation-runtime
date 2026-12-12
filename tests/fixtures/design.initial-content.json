@@ -158,7 +158,8 @@
             "input_tokens": 41200,
             "output_tokens": 900,
             "cache_read_tokens": 0,
-            "cache_write_tokens": 38900
+            "cache_write_tokens": 38900,
+            "estimated": false
           }
         },
         {
@@ -168,7 +169,8 @@
             "input_tokens": 9000,
             "output_tokens": 2100,
             "cache_read_tokens": 38900,
-            "cache_write_tokens": 0
+            "cache_write_tokens": 0,
+            "estimated": false
           }
         }
       ]
@@ -177,7 +179,8 @@
       "input_tokens": 50200,
       "output_tokens": 3000,
       "cache_read_tokens": 38900,
-      "cache_write_tokens": 38900
+      "cache_write_tokens": 38900,
+      "estimated": false
     }
   }
 }

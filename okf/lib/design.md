@@ -77,7 +77,12 @@ a new section where none can go), with why in `notes`. `audit` is
 `{model_id, prompt_version, build_version, organization_id, calls}`,
 `prompt_version` `design-4`; `calls` lists every model call in order,
 `{call: "plan" | "part", part: null | <label>, usage}`. `usage` is every call's
-usage summed.
+usage summed. Every design `usage`, the total's and each call's, success or
+failure, carries **`estimated`**: false when every call's output is the
+provider's own count, true when a call was stopped before the provider
+reported its output and that output was estimated from what it had streamed
+(see the model calls, below). The gateway records an estimated figure as a
+**lower bound**.
 
 ## The flow: plan, then parts in parallel
 
@@ -110,8 +115,9 @@ The runtime stops `HOWTO_GENERATION_DESIGN_DEADLINE_MARGIN_SECONDS` (30, from
 handled. Every call carries the deadline: the model is waited for no longer
 than the time left, and at the deadline each call is told to stop, closes its
 stream and reports what it spent, within 10 seconds; a call that does not is
-not waited for. The answer is `TIMED_OUT` with every call's usage so far, so
-the gateway records the spend as measured. With the defaults a draft stops at
+not waited for. The answer is `TIMED_OUT` with every call's usage so far,
+a stopped call's output estimated and the usage marked `estimated`, so the
+gateway records the spend as a lower bound rather than as nothing. With the defaults a draft stops at
 450 seconds and answers by 460, inside the gateway's 480.
 
 ## New sections where none can go (D8)
@@ -178,7 +184,17 @@ call that could run past ten minutes; the cached half as the first system
 block; unforced, then one forced retry. Each call carries a `CallControl`:
 its `spent` usage is updated from every streamed event, and when its `stop` is
 set the call closes its stream and raises `ModelCallStopped` carrying what it
-spent. A billed call that ends with no answer raises `ModelCallFailed` carrying
+spent.
+
+⚠️ **The provider reports a call's output only at its end.** The stream's
+opening event (`message_start`) carries the input and one output token, and
+the SDK's snapshot keeps that one token until the closing `message_delta`,
+which a stopped call never reads. So until then `spent` counts the output
+from the characters streamed so far (text, thinking and partial tool JSON) at
+`STREAMED_CHARS_PER_TOKEN` (4) characters a token, never below the provider's
+count, and marks it `estimated`. Four is English prose; markup and JSON run
+nearer three, and thinking the API summarises or omits never streams in full,
+so the estimate is a lower bound. A billed call that ends with no answer raises `ModelCallFailed` carrying
 the usage, answered `GENERATION_FAILED` with it.
 
 ## The stub

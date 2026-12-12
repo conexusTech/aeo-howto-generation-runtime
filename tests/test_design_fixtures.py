@@ -75,6 +75,7 @@ def test_each_stub_answer_is_the_contract_with_its_audit(name: str) -> None:
     assert response.audit.model_id == "stub"
     assert response.audit.prompt_version == "design-4"
     assert response.audit.organization_id == recording["request"]["organization_id"]
+    assert recording["response"]["usage"]["estimated"] is False
 
 
 def test_a_decline_is_a_design_answer_with_no_part_a_note_and_its_usage() -> None:
@@ -101,8 +102,10 @@ def test_the_deadline_failure_carries_every_calls_usage() -> None:
     response = recording["response"]
     assert set(response) == {"error_code", "message", "usage"}
     assert response["error_code"] == "TIMED_OUT"
-    # The plan's, the part that answered, and the part stopped mid-call.
+    # The plan's, the part that answered, and the part stopped mid-call,
+    # whose output is an estimate (B1).
     assert response["usage"]["input_tokens"] == 41200 + 9000 + 8000
+    assert response["usage"]["estimated"] is True
 
 
 def _answer(name: str) -> tuple[dict[str, Any], DesignResponse]:

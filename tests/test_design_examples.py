@@ -29,7 +29,7 @@ import pytest
 from app.config import Settings
 from app.howto_generation import design, design_prompt
 from app.howto_generation import model as model_module
-from app.howto_generation.contracts import DesignPartDraft, DesignResponse, ErrorResponse
+from app.howto_generation.contracts import DesignPartDraft, DesignResponse, DesignUsage, ErrorResponse
 from app.howto_generation.design_prompt import PlannedPart
 from app.howto_generation.model import (
     CallControl,
@@ -328,27 +328,70 @@ def _prose() -> SimpleNamespace:
 
 
 class _Stream:
-    """A streamed answer: events whose snapshots spend 4 then 7 input tokens,
-    then the final message. `closed` says whether the stream was closed."""
+    """A streamed answer as the SDK gives it (`anthropic.lib.streaming`):
+    `message_start` reports the input and one output token, the content
+    arrives as deltas (thinking, then the tool's JSON) while the snapshot's
+    output count stays at that one token, and only `message_delta` reports
+    the output, before `message_stop`. `on_event` runs as each event
+    arrives; `after` once the final message is read. `closed` says whether
+    the stream was closed."""
 
-    def __init__(self, answer: Any, on_event: Any = None) -> None:
-        self._answer, self._on_event = answer, on_event
+    def __init__(self, answer: Any, on_event: Any = None, after: Any = None) -> None:
+        self._answer, self._on_event, self._after = answer, on_event, after
         self.current_message_snapshot: Any = None
         self.closed = False
 
+    def _events(self) -> Iterator[Any]:
+        final = self._answer.usage
+        started = SimpleNamespace(**vars(final))
+        started.output_tokens = 1
+        self.current_message_snapshot = SimpleNamespace(usage=started)
+        yield SimpleNamespace(type="message_start")
+        for delta in _deltas(self._answer):
+            yield SimpleNamespace(type="content_block_delta", index=0, delta=delta)
+            # The SDK's derived event, beside the raw one: not counted twice.
+            yield SimpleNamespace(type=delta.type.removesuffix("_delta"), snapshot="")
+        yield SimpleNamespace(type="content_block_delta", index=0, delta=SimpleNamespace(type="signature_delta", signature="s" * 400))
+        self.current_message_snapshot = SimpleNamespace(usage=final)
+        yield SimpleNamespace(type="message_delta", usage=final)
+        yield SimpleNamespace(type="message_stop")
+
     def __iter__(self) -> Iterator[Any]:
-        for spent in (_usage(4, 1), self._answer.usage):
-            self.current_message_snapshot = SimpleNamespace(usage=spent)
+        for event in self._events():
             if self._on_event is not None:
-                self._on_event()
-            yield object()
+                self._on_event(event)
+            yield event
 
     def get_final_message(self) -> Any:
+        if self._after is not None:
+            self._after()
         return self._answer
 
 
+#: The characters of thinking every fake answer streams before its content.
+THOUGHT = "t" * 400
+
+
+def _deltas(answer: Any) -> list[Any]:
+    """What a fake answer streams: its thinking, then each block's text or
+    tool JSON in 100-character pieces."""
+    pieces = [SimpleNamespace(type="thinking_delta", thinking=THOUGHT)]
+    for block in answer.content:
+        if block.type == "tool_use":
+            raw, kind, key = json.dumps(block.input), "input_json_delta", "partial_json"
+        else:
+            raw, kind, key = block.text, "text_delta", "text"
+        pieces += [SimpleNamespace(type=kind, **{key: raw[i : i + 100]}) for i in range(0, len(raw), 100)]
+    return pieces
+
+
+def _streamed(answer: Any) -> int:
+    """The characters a fake answer streams: thinking, text and tool JSON."""
+    return sum(len(getattr(d, {"thinking_delta": "thinking", "text_delta": "text"}.get(d.type, "partial_json"))) for d in _deltas(answer))
+
+
 def _bedrock_with(
-    responses: list[Any], on_event: Any = None
+    responses: list[Any], on_event: Any = None, after: Any = None
 ) -> tuple[model_module.BedrockChatModel, list[dict[str, Any]], list[_Stream]]:
     """A `BedrockChatModel` whose client only streams: no SDK, no network."""
     calls: list[dict[str, Any]] = []
@@ -363,7 +406,7 @@ def _bedrock_with(
             answer = queue.pop(0)
         if isinstance(answer, Exception):
             raise answer
-        opened = _Stream(answer, on_event)
+        opened = _Stream(answer, on_event, after)
         streams.append(opened)
         try:
             yield opened
@@ -405,7 +448,7 @@ class TestTheBedrockPath:
         result = bedrock.plan_design(prompt=prompt, control=control)
         assert (result.tool_called, result.answer) == (True, PLAN)
         assert result.usage is not None and result.usage.output_tokens == 3
-        assert control.spent == result.usage
+        assert control.spent == DesignUsage(input_tokens=7, output_tokens=3)
         (call,) = calls
         assert call["max_tokens"] == 32000 and "tool_choice" not in call and "timeout" not in call
         assert call["tools"] == [model_module._DESIGN_PLAN_TOOL]
@@ -483,21 +526,62 @@ class TestTheBedrockPath:
 
 
 class TestAStoppedCall:
-    def test_what_a_call_spends_is_kept_as_it_streams(self) -> None:
-        seen: list[int] = []
+    def test_what_a_call_spends_is_kept_as_it_streams_and_counted_once_the_provider_reports_it(self) -> None:
+        seen: list[DesignUsage] = []
         control = CallControl()
-        bedrock, _, _ = _bedrock_with([_tool(PART)], on_event=lambda: seen.append(control.spent.input_tokens))
+        bedrock, _, _ = _bedrock_with([_tool(PART)], on_event=lambda event: seen.append(control.spent))
         bedrock.draft_design_part(prompt=_part_prompt(), control=control)
-        # Each event's snapshot is read after it arrives: 0 before the first.
-        assert seen == [0, 4] and control.spent.input_tokens == 7
+        # Each event's usage is read after it arrives: nothing before the
+        # first, then the input reported and the output estimated, then the
+        # provider's own count once `message_delta` arrived.
+        assert seen[0] == DesignUsage()
+        assert seen[1] == DesignUsage(input_tokens=7, output_tokens=1, estimated=True)
+        assert all(u.estimated and u.input_tokens == 7 for u in seen[1:-1])
+        assert control.spent == DesignUsage(input_tokens=7, output_tokens=3)
+
+    def test_a_call_stopped_before_the_provider_reports_its_output_estimates_it_from_what_streamed(self) -> None:
+        # B1: the SDK's usage holds the output at one token until
+        # `message_delta`, which a stopped call never reads.
+        control = CallControl()
+        answer = _tool(PART)
+
+        def stop_after_the_content(event: Any) -> None:
+            if event.type == "content_block_delta" and event.delta.type == "signature_delta":
+                control.stop.set()
+
+        bedrock, _, streams = _bedrock_with([answer], on_event=stop_after_the_content)
+        with pytest.raises(ModelCallStopped) as exc:
+            bedrock.draft_design_part(prompt=_part_prompt(), control=control)
+        counted = -(-_streamed(answer) // model_module.STREAMED_CHARS_PER_TOKEN)
+        assert counted > 100
+        assert exc.value.usage == DesignUsage(input_tokens=7, output_tokens=counted, estimated=True)
+        assert control.spent == exc.value.usage and streams[0].closed
 
     def test_a_stop_mid_stream_closes_it_and_carries_what_was_spent(self) -> None:
         control = CallControl()
-        bedrock, _, streams = _bedrock_with([_tool(PART)], on_event=control.stop.set)
+        bedrock, _, streams = _bedrock_with([_tool(PART)], on_event=lambda event: control.stop.set())
         with pytest.raises(ModelCallStopped) as exc:
             bedrock.draft_design_part(prompt=_part_prompt(), control=control)
-        assert exc.value.usage.input_tokens == 4 and control.spent.input_tokens == 4
+        assert exc.value.usage == DesignUsage(input_tokens=7, output_tokens=1, estimated=True)
+        assert control.spent == exc.value.usage
         assert streams[0].closed
+
+    def test_a_draft_stopped_at_its_deadline_answers_with_the_estimate_marked(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # The plan answers; the part is still streaming at the deadline.
+        monkeypatch.setattr(design, "_deadline", lambda req, settings: time.monotonic() + 0.3)
+        starts: list[Any] = []
+
+        def slow_part(event: Any) -> None:
+            starts.extend([event] if event.type == "message_start" else [])
+            if len(starts) == 2 and event.type == "content_block_delta" and event.delta.type == "signature_delta":
+                time.sleep(1)
+
+        bedrock, _, _ = _bedrock_with([_tool(PLAN), _tool(PART)], on_event=slow_part)
+        result = design.handle(request(), model=bedrock, settings=SETTINGS)
+        assert isinstance(result, ErrorResponse) and result.error_code == "TIMED_OUT"
+        counted = -(-_streamed(_tool(PART)) // model_module.STREAMED_CHARS_PER_TOKEN)
+        assert result.usage == DesignUsage(input_tokens=14, output_tokens=3 + counted, estimated=True)
+        assert result.model_dump(mode="json")["usage"]["estimated"] is True
 
     def test_a_call_with_a_deadline_waits_for_the_model_no_longer_than_the_time_left(self) -> None:
         bedrock, calls, _ = _bedrock_with([_prose(), _tool(PART)])

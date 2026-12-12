@@ -59,9 +59,9 @@ from app.howto_generation.contracts import (
     DesignPartDraft,
     DesignRequest,
     DesignResponse,
+    DesignUsage,
     ErrorResponse,
     NewDesignSection,
-    TokenUsage,
     part_key,
 )
 from app.howto_generation.design_prompt import (
@@ -297,9 +297,10 @@ class _Draft:
     request: DesignRequest
     calls: list[tuple[str | None, CallControl]]
 
-    def usage(self) -> TokenUsage:
-        """What every call has spent so far, summed."""
-        total = TokenUsage()
+    def usage(self) -> DesignUsage:
+        """What every call has spent so far, summed; estimated when any
+        call's output was (B1)."""
+        total = DesignUsage()
         for _, control in self.calls:
             total = total + control.spent
         return total
@@ -307,7 +308,7 @@ class _Draft:
     def refused(self, code: str, message: str, *, log: str) -> ErrorResponse:
         usage = self.usage()
         logger.warning(
-            "design: %s (%s) request_id=%s organization_id=%s calls=%s input_tokens=%s output_tokens=%s",
+            "design: %s (%s) request_id=%s organization_id=%s calls=%s input_tokens=%s output_tokens=%s estimated=%s",
             code,
             log,
             self.request.request_id,
@@ -315,6 +316,7 @@ class _Draft:
             len(self.calls),
             usage.input_tokens,
             usage.output_tokens,
+            usage.estimated,
         )
         return ErrorResponse(error_code=code, message=message, usage=usage)
 
@@ -455,7 +457,7 @@ def _answer(
         build_version=settings.HOWTO_GENERATION_BUILD_VERSION or None,
         organization_id=request.organization_id,
         calls=[
-            DesignCall(call="plan" if label is None else "part", part=label, usage=control.spent)
+            DesignCall(call="plan" if label is None else "part", part=label, usage=DesignUsage() + control.spent)
             for label, control in draft.calls
         ],
     )

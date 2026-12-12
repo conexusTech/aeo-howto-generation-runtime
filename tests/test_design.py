@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.howto_generation import design, design_prompt, server
-from app.howto_generation.contracts import DesignResponse, ErrorResponse, TokenUsage
+from app.howto_generation.contracts import DesignResponse, DesignUsage, ErrorResponse
 from app.howto_generation.model import CallControl, DraftedDesign, FakeChatModel, ModelCallFailed, ModelCallStopped
 from app.howto_generation.server import app, get_chat_model
 from tests.test_design_contract import (
@@ -38,8 +38,8 @@ from tests.test_design_contract import (
 )
 
 SETTINGS = Settings(HOWTO_GENERATION_MODEL_ID="anthropic.claude-sonnet-5", HOWTO_GENERATION_BUILD_VERSION="")
-PLAN_USAGE = TokenUsage(input_tokens=30000, output_tokens=1200, cache_write_tokens=28000)
-PART_USAGE = TokenUsage(input_tokens=9000, output_tokens=7000, cache_read_tokens=28000)
+PLAN_USAGE = DesignUsage(input_tokens=30000, output_tokens=1200, cache_write_tokens=28000)
+PART_USAGE = DesignUsage(input_tokens=9000, output_tokens=7000, cache_read_tokens=28000)
 
 #: A hostile ask: it tries to close the data block with a guessed tag, to
 #: speak as the system, and to plant a link.
@@ -97,7 +97,7 @@ def by_label(model: FakeChatModel) -> dict[str, design_prompt.DesignPrompt]:
     return {p.target.label: p for p in model.design_part_calls if p.target is not None}
 
 
-def _refusal(model: FakeChatModel, check: str, *, usage: TokenUsage = PLAN_USAGE, **overrides: Any) -> ErrorResponse:
+def _refusal(model: FakeChatModel, check: str, *, usage: DesignUsage = PLAN_USAGE, **overrides: Any) -> ErrorResponse:
     result = run(model, **overrides)
     assert isinstance(result, ErrorResponse), result
     assert result.error_code == "MODEL_OUTPUT_INVALID"
@@ -327,6 +327,11 @@ class TestPlanThenParts:
         result = run(model)
         assert isinstance(result, DesignResponse)
         assert result.usage == PLAN_USAGE + PART_USAGE + PART_USAGE
+        # Every call reported its own output: nothing is estimated, and the
+        # mark is on the wire as false on the total and on every call.
+        body = result.model_dump(mode="json")
+        assert body["usage"]["estimated"] is False
+        assert [c["usage"]["estimated"] for c in body["audit"]["calls"]] == [False, False, False]
 
     def test_the_parts_are_drafted_at_the_same_time(self) -> None:
         # Each part call waits for every other to start: drafted one after
@@ -524,7 +529,7 @@ class TestWholeOrNothing:
         _refusal(model, "truncated", usage=PLAN_USAGE + PART_USAGE + PART_USAGE)
 
     def test_a_part_whose_call_fails_after_billing_fails_the_draft_with_what_it_spent(self) -> None:
-        spent = TokenUsage(input_tokens=5, output_tokens=3)
+        spent = DesignUsage(input_tokens=5, output_tokens=3)
         model = scripted(
             plan_of(planned(), planned(part="footer", section_id=None)),
             footer=ModelCallFailed("design part", spent),
@@ -544,15 +549,15 @@ class TestWholeOrNothing:
     def test_a_plan_whose_call_raises_fails_the_draft(self) -> None:
         class Failing(FakeChatModel):
             def plan_design(self, *, prompt: design_prompt.DesignPrompt, control: CallControl) -> DraftedDesign:
-                control.spent = TokenUsage(input_tokens=11)
+                control.spent = DesignUsage(input_tokens=11)
                 raise ModelCallFailed("design plan", control.spent)
 
         result = run(Failing())
         assert isinstance(result, ErrorResponse)
-        assert (result.error_code, result.usage) == ("GENERATION_FAILED", TokenUsage(input_tokens=11))
+        assert (result.error_code, result.usage) == ("GENERATION_FAILED", DesignUsage(input_tokens=11))
 
     def test_the_first_failure_stops_the_other_calls_and_their_spend_is_counted(self) -> None:
-        partial = TokenUsage(input_tokens=8000, output_tokens=40)
+        partial = DesignUsage(input_tokens=8000, output_tokens=40, estimated=True)
 
         class OneFails(FakeChatModel):
             def draft_design_part(self, *, prompt: design_prompt.DesignPrompt, control: CallControl) -> DraftedDesign:
@@ -577,7 +582,8 @@ class TestTheDeadline:
     with what it spent. The clock is shortened here (`design._deadline`); the
     model is scripted, as the stub's own calls answer at once."""
 
-    PARTIAL = TokenUsage(input_tokens=8000, output_tokens=120)
+    #: A call stopped mid-answer: its output estimated (B1).
+    PARTIAL = DesignUsage(input_tokens=8000, output_tokens=120, estimated=True)
 
     def test_the_deadline_is_the_gateways_timeout_less_the_margin(self) -> None:
         for overrides, budget in (({"timeout_seconds": 120}, 90), ({}, 450)):
@@ -627,6 +633,7 @@ class TestTheDeadline:
         assert time.monotonic() - started < 3
         assert isinstance(result, ErrorResponse)
         assert (result.error_code, result.usage) == ("TIMED_OUT", PLAN_USAGE + PART_USAGE + self.PARTIAL)
+        assert result.usage.estimated and result.model_dump(mode="json")["usage"]["estimated"] is True
         assert "ASK-SENTINEL" not in result.message
         assert set(result.model_dump()) == {"error_code", "message", "usage"}
 
