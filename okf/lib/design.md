@@ -41,7 +41,7 @@ Request:
 | `theme` | At most 300 `--mw-` custom properties and their values |
 | `media` | At most forty picked media files: `id`, `kind`, `alt`, `name` |
 | `previous` | At most 200 check reasons for the last draft: `part`, `file`, `line`, `rule`, `message`. A part is `layout`, `header`, `footer`, a section id, or `new:<key>` for a new section of the waiting draft |
-| `timeout_seconds` | Optional, 60–900: the gateway's own timeout for this draft. Absent, `HOWTO_GENERATION_DESIGN_TIMEOUT_SECONDS` (480) stands in |
+| `timeout_seconds` | Optional, 60–900: the gateway's own timeout for this draft. Absent, `HOWTO_GENERATION_DESIGN_TIMEOUT_SECONDS` (900) stands in |
 | `waiting` | At most 40 parts: the draft being redrafted or revised, in the answer's part shape; each one in scope, a waiting new section on a page in scope, its key once. Their files together at most **8 MiB** of UTF-8 |
 
 Design files are capped in UTF-8 bytes at the gateway's limits: `html` and
@@ -151,7 +151,8 @@ stream and reports what it spent, within 10 seconds; a call that does not is
 not waited for. The answer is `TIMED_OUT` with every call's usage so far,
 a stopped call's output estimated and the usage marked `estimated`, so the
 gateway records the spend as a lower bound rather than as nothing. With the defaults a draft stops at
-450 seconds and answers by 460, inside the gateway's 480.
+870 seconds and answers by 880, inside the gateway's 900, which is as long as
+a synchronous AgentCore call may run.
 
 ## New sections where none can go (D8)
 
@@ -227,9 +228,13 @@ rule is the gateway's check.**
 ## The model calls
 
 `BedrockChatModel.plan_design` and `draft_design_part`, on the shared
-`_stream_tool_call`: streamed, because each call may run to the full
-`HOWTO_GENERATION_MAX_TOKENS` (32,000) and the SDK refuses a non-streaming
-call that could run past ten minutes; both design tools offered and the
+`_stream_tool_call`: streamed, because each call may run to the design's own budget,
+`HOWTO_GENERATION_DESIGN_MAX_TOKENS` (64,000; the article keeps 32,000), and the
+SDK refuses a non-streaming call that could run past ten minutes. The budget
+was doubled after two drafts in 24 spent all 32,000 on thinking and answered
+nothing: the model does not see the ceiling, so an answer that fits is drafted
+exactly as before, and the draft's deadline, not the budget, is what bounds a
+long one; both design tools offered and the
 cached half as the first system block, the same for every call of a draft;
 unforced, then one forced retry. Each call carries a `CallControl`:
 its `spent` usage is updated from every streamed event, and when its `stop` is

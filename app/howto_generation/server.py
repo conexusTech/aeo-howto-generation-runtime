@@ -79,6 +79,7 @@ def get_chat_model() -> ChatModel:
             model_id=settings.HOWTO_GENERATION_MODEL_ID,
             aws_region=settings.HOWTO_GENERATION_AWS_REGION,
             max_tokens=settings.HOWTO_GENERATION_MAX_TOKENS,
+            design_max_tokens=settings.HOWTO_GENERATION_DESIGN_MAX_TOKENS,
             campaign_email_max_tokens=settings.HOWTO_GENERATION_CAMPAIGN_EMAIL_MAX_TOKENS,
             talk_track_max_tokens=settings.HOWTO_GENERATION_TALK_TRACK_MAX_TOKENS,
             customer_message_max_tokens=settings.HOWTO_GENERATION_CUSTOMER_MESSAGE_MAX_TOKENS,

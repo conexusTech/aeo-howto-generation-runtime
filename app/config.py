@@ -38,6 +38,16 @@ class Settings(BaseSettings):
     #: indistinguishable from a short one once it reaches a reviewer.
     HOWTO_GENERATION_MAX_TOKENS: int = 32000
 
+    #: `task: "design"`'s own budget, for each of its calls (the plan and
+    #: every part). Measured locally on 2026-12-12: two drafts out of 24 spent
+    #: all 32000 on thinking alone and answered nothing. The model never sees
+    #: this ceiling, so raising it changes nothing about an answer that fits;
+    #: it only lets one that needs more room finish. Sonnet 5 allows 128000;
+    #: at about 87 tokens a second, 64000 still ends inside the draft's
+    #: deadline (`HOWTO_GENERATION_DESIGN_TIMEOUT_SECONDS`), which stays the
+    #: real limit. Streamed, as the article is.
+    HOWTO_GENERATION_DESIGN_MAX_TOKENS: int = Field(default=64000, ge=32000, le=128000)
+
     #: `task: "campaign_email"`'s own budget: one short email (150 words at
     #: most) plus low-effort thinking, which share this allowance.
     #:
@@ -71,7 +81,7 @@ class Settings(BaseSettings):
     #: calls and answers with what they spent. The margin outlasts the 10 s a
     #: stopped call is given to report, and stays under the shortest timeout a
     #: request may carry (60 s), so a draft always has time to start.
-    HOWTO_GENERATION_DESIGN_TIMEOUT_SECONDS: int = Field(default=480, ge=60, le=900)
+    HOWTO_GENERATION_DESIGN_TIMEOUT_SECONDS: int = Field(default=900, ge=60, le=900)
     HOWTO_GENERATION_DESIGN_DEADLINE_MARGIN_SECONDS: int = Field(default=30, ge=10, le=50)
 
     #: The build serving a request, echoed in the audit record.

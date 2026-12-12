@@ -758,19 +758,39 @@ class TestTheDeadline:
     PARTIAL = DesignUsage(input_tokens=8000, output_tokens=120, estimated=True)
 
     def test_the_deadline_is_the_gateways_timeout_less_the_margin(self) -> None:
-        for overrides, budget in (({"timeout_seconds": 120}, 90), ({}, 450)):
+        for overrides, budget in (({"timeout_seconds": 120}, 90), ({}, 870)):
             before = time.monotonic()
             deadline = design._deadline(request(**overrides), SETTINGS)
             assert before + budget <= deadline <= time.monotonic() + budget
 
-    def test_the_default_fits_a_480_second_gateway_timeout_and_the_margin_outlasts_the_grace(self) -> None:
+    def test_the_default_fits_a_900_second_gateway_timeout_and_the_margin_outlasts_the_grace(self) -> None:
         defaults = Settings()
-        assert (defaults.HOWTO_GENERATION_DESIGN_TIMEOUT_SECONDS, defaults.HOWTO_GENERATION_DESIGN_DEADLINE_MARGIN_SECONDS) == (480, 30)
+        assert (defaults.HOWTO_GENERATION_DESIGN_TIMEOUT_SECONDS, defaults.HOWTO_GENERATION_DESIGN_DEADLINE_MARGIN_SECONDS) == (900, 30)
         assert defaults.HOWTO_GENERATION_DESIGN_DEADLINE_MARGIN_SECONDS > design.STOP_GRACE_SECONDS
         for bad in ({"HOWTO_GENERATION_DESIGN_TIMEOUT_SECONDS": 59}, {"HOWTO_GENERATION_DESIGN_DEADLINE_MARGIN_SECONDS": 9},
-                    {"HOWTO_GENERATION_DESIGN_DEADLINE_MARGIN_SECONDS": 51}):
+                    {"HOWTO_GENERATION_DESIGN_DEADLINE_MARGIN_SECONDS": 51}, {"HOWTO_GENERATION_DESIGN_TIMEOUT_SECONDS": 901}):
             with pytest.raises(ValueError):
                 Settings(**bad)
+
+    def test_a_design_call_has_twice_the_articles_budget_within_the_models_limit(self) -> None:
+        defaults = Settings()
+        assert (defaults.HOWTO_GENERATION_DESIGN_MAX_TOKENS, defaults.HOWTO_GENERATION_MAX_TOKENS) == (64000, 32000)
+        for bad in (31999, 128001):
+            with pytest.raises(ValueError):
+                Settings(HOWTO_GENERATION_DESIGN_MAX_TOKENS=bad)
+
+    def test_the_server_builds_the_model_with_the_design_budget(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        seen: dict[str, Any] = {}
+
+        def fake_get_chat_model(**kwargs: Any) -> FakeChatModel:
+            seen.update(kwargs)
+            return FakeChatModel()
+
+        monkeypatch.setattr(server, "get_settings", lambda: Settings(HOWTO_GENERATION_DESIGN_MAX_TOKENS=40000))
+        monkeypatch.setattr(server, "_model_singleton", None)
+        monkeypatch.setattr(server.model_module, "get_chat_model", fake_get_chat_model)
+        server.get_chat_model()
+        assert (seen["design_max_tokens"], seen["max_tokens"]) == (40000, 32000)
 
     @staticmethod
     def _shortened(monkeypatch: pytest.MonkeyPatch, seconds: float = 0.3) -> None:

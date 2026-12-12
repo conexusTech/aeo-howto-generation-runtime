@@ -427,6 +427,7 @@ def _bedrock_with(
         _client=SimpleNamespace(messages=SimpleNamespace(create=create, stream=stream)),
         _model_id="anthropic.claude-sonnet-5",
         _max_tokens=32000,
+        _design_max_tokens=64000,
     )
     return instance, calls, streams
 
@@ -457,7 +458,7 @@ class TestTheBedrockPath:
         assert result.usage is not None and result.usage.output_tokens == 3
         assert control.spent == DesignUsage(input_tokens=7, output_tokens=3)
         (call,) = calls
-        assert call["max_tokens"] == 32000 and "tool_choice" not in call and "timeout" not in call
+        assert call["max_tokens"] == 64000 and "tool_choice" not in call and "timeout" not in call
         assert call["tools"] == DESIGN_TOOLS
         assert call["system"][0] == {"type": "text", "text": prompt.stable, "cache_control": {"type": "ephemeral"}}
         assert call["system"][1] == {"type": "text", "text": prompt.volatile}
@@ -469,7 +470,7 @@ class TestTheBedrockPath:
         result = bedrock.draft_design_part(prompt=prompt, control=CallControl())
         assert result.answer == PART
         (call,) = calls
-        assert call["tools"] == DESIGN_TOOLS and call["max_tokens"] == 32000
+        assert call["tools"] == DESIGN_TOOLS and call["max_tokens"] == 64000
         assert call["system"][0]["text"] == prompt.stable and call["messages"][0]["content"] == prompt.user
 
     def test_the_plan_tool_caps_its_parts_at_six(self) -> None:
@@ -480,6 +481,7 @@ class TestTheBedrockPath:
         control = CallControl()
         result = bedrock.plan_design(prompt=design_prompt.compose_plan(request()), control=control)
         assert calls[1]["tool_choice"] == {"type": "tool", "name": "emit_design_plan"}
+        assert [c["max_tokens"] for c in calls] == [64000, 64000]
         assert result.usage is not None and result.usage.input_tokens == 14
         assert control.spent.input_tokens == 14
 

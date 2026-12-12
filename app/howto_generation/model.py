@@ -1577,6 +1577,7 @@ class BedrockChatModel(ChatModel):
         model_id: str,
         aws_region: str,
         max_tokens: int = 32000,
+        design_max_tokens: int = 64000,
         campaign_email_max_tokens: int = 2000,
         talk_track_max_tokens: int = 1500,
         customer_message_max_tokens: int = 1500,
@@ -1598,6 +1599,7 @@ class BedrockChatModel(ChatModel):
         self._client = AnthropicBedrockMantle(aws_region=aws_region)
         self._model_id = model_id
         self._max_tokens = max_tokens
+        self._design_max_tokens = design_max_tokens
         self._campaign_email_max_tokens = campaign_email_max_tokens
         self._talk_track_max_tokens = talk_track_max_tokens
         self._customer_message_max_tokens = customer_message_max_tokens
@@ -1733,7 +1735,7 @@ class BedrockChatModel(ChatModel):
         """One part's design through `_DESIGN_PART_TOOL`, the same way, with
         the same tools and the same cached block as the plan, so it reads the
         cache the plan wrote (S4). Each is STREAMED, because its budget is the
-        full `max_tokens` (32000 by default) and the SDK refuses a
+        design budget (64000 by default) and the SDK refuses a
         non-streaming call that could run past ten minutes."""
         return self._design_call(prompt, control, tool=_DESIGN_PART_TOOL, label="design part")
 
@@ -1747,6 +1749,7 @@ class BedrockChatModel(ChatModel):
             label=label,
             control=control,
             tools=_DESIGN_TOOLS,
+            max_tokens=self._design_max_tokens,
         )
         return DraftedDesign(
             answer=data, tool_called=True, stop_reason=stop_reason, model_id=self._model_id, usage=usage
@@ -1874,6 +1877,7 @@ class BedrockChatModel(ChatModel):
         label: str,
         control: CallControl | None = None,
         tools: list[dict[str, Any]] | None = None,
+        max_tokens: int | None = None,
     ) -> tuple[dict[str, Any], TokenUsage, str | None]:
         """One structured answer through `tool`: the input it was called with,
         the usage of every call made to get it, and the answering call's stop
@@ -1906,6 +1910,8 @@ class BedrockChatModel(ChatModel):
         ]
         messages: list[MessageParam] = [{"role": "user", "content": user_text}]
         offered = tools or [tool]
+        # Design brings its own, larger budget; the article and section copy keep theirs.
+        budget = max_tokens if max_tokens is not None else self._max_tokens
         # With one tool offered, any tool call is that tool's.
         wanted = tool["name"] if len(offered) > 1 else None
         if control is not None and control.stop.is_set():
@@ -1934,7 +1940,7 @@ class BedrockChatModel(ChatModel):
         # gateway with one JSON body. Nothing above this line changes.
         with self._client.messages.stream(
             model=self._model_id,
-            max_tokens=self._max_tokens,
+            max_tokens=budget,
             thinking={"type": "adaptive"},
             system=system,
             messages=messages,
@@ -1954,13 +1960,13 @@ class BedrockChatModel(ChatModel):
             response.stop_reason,
             [b.type for b in response.content],
             getattr(response.usage, "output_tokens", None),
-            self._max_tokens,
+            budget,
         )
         if response.stop_reason == "max_tokens":
             logger.warning(
                 "model hit max_tokens (%s) — thinking and the answer share this "
                 "budget, so the %s may be truncated or absent",
-                self._max_tokens,
+                budget,
                 label,
             )
 
@@ -1986,7 +1992,7 @@ class BedrockChatModel(ChatModel):
             try:
                 with self._client.messages.stream(
                     model=self._model_id,
-                    max_tokens=self._max_tokens,
+                    max_tokens=budget,
                     thinking={"type": "adaptive"},
                     system=system,
                     messages=messages,
@@ -2014,7 +2020,7 @@ class BedrockChatModel(ChatModel):
                 label,
                 response.stop_reason,
                 [b.type for b in response.content],
-                self._max_tokens,
+                budget,
                 (
                     " — the budget was consumed before an answer was produced;"
                     " raise max_tokens or lower effort."
@@ -2333,6 +2339,7 @@ def get_chat_model(
     model_id: str,
     aws_region: str,
     max_tokens: int,
+    design_max_tokens: int = 64000,
     campaign_email_max_tokens: int = 2000,
     talk_track_max_tokens: int = 1500,
     customer_message_max_tokens: int = 1500,
@@ -2343,6 +2350,7 @@ def get_chat_model(
         model_id=model_id,
         aws_region=aws_region,
         max_tokens=max_tokens,
+        design_max_tokens=design_max_tokens,
         campaign_email_max_tokens=campaign_email_max_tokens,
         talk_track_max_tokens=talk_track_max_tokens,
         customer_message_max_tokens=customer_message_max_tokens,

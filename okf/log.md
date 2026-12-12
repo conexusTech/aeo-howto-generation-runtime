@@ -1,5 +1,22 @@
 # Log
 
+## 2026-12-12
+
+### Update
+
+Design calls (the plan and every part) get their own budget, `HOWTO_GENERATION_DESIGN_MAX_TOKENS`, 64000;
+the article and section copy keep `HOWTO_GENERATION_MAX_TOKENS`, 32000. `HOWTO_GENERATION_DESIGN_TIMEOUT_SECONDS`
+defaults to 900 (the gateway now sends 900 too), so a draft stops at 870 s. Concept: `lib/design`.
+
+### Learning
+
+**A design call can spend its whole budget thinking and answer nothing.** Measured locally on 2026-12-12: 2 of 24
+drafts ended `stop_reason=max_tokens blocks=['thinking'] output_tokens=32000`, at about 87 output tokens a
+second (32000 in ~370 s). A retry does not fit: one draft's plan and parts share a single deadline, and a second
+32000-token call needs another ~6 minutes. Raising the ceiling does: the model never sees `max_tokens`, so an
+answer that fits is drafted exactly as before and costs the same, and only an answer that needed more room now
+finishes. The deadline, not the budget, is the real bound; 900 s is as long as a synchronous AgentCore call runs.
+
 ## 2026-11-27
 
 ### Update
