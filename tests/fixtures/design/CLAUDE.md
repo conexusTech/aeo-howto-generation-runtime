@@ -25,7 +25,10 @@ A design is three files for one part:
 - Use the site theme's custom properties for colour, type, spacing and radius (`var(--mw-brand)`,
   `var(--mw-ink-heading)`, `var(--mw-font-heading)`, `var(--mw-space-6)`, `var(--mw-radius-medium)`, …),
   so the design follows the site's theme and a theme change still reaches it. A kit's theme files list
-  every one.
+  every one. Read only `--mw-` properties the site sets: the theme's (spacing runs `--mw-space-1` to
+  `--mw-space-15`, and there is no `--mw-space-16`), `--mw-header-height`, `--mw-<setting>` for a number
+  setting you write with `data-mw-setting`, or one you set yourself. Any other `--mw-` name is refused,
+  even with a fallback; name your own properties without the `mw-` prefix.
 - Give every element you style a class of its own and style it by that class (`.hdr__button`),
   never by its tag under another selector (`.hdr a`): `.hdr a` outranks `.hdr__button` and silently
   wins, so `.hdr a { color: inherit }` leaves the button's words in the bar's ink. Only the rich text
