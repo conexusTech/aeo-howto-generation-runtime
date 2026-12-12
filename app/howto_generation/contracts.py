@@ -1860,12 +1860,12 @@ class DesignResponse(BaseModel):
     parts: list[DesignPartDraft] = Field(max_length=MAX_DESIGN_DRAFT_PARTS)
     #: The ask needs more parts than one draft changes (Q1): the plan said so,
     #: or chose more than `MAX_DESIGN_DRAFT_PARTS` and was cut to its first
-    #: six. Never set on a decline. `notes` then opens with the runtime's line.
+    #: six. Never set on a decline. It alone says so: `notes` repeats nothing
+    #: of it, so the person reads it once, in the portal's own words.
     needs_more: bool = False
-    #: What the person should know (that the ask needs more than one draft, a
-    #: part it could not change as asked, or why it declined), one line each.
-    #: Model text but for the runtime's own over-the-cap line; shown to a
-    #: super user only.
+    #: What the person should know (a part it could not change as asked, what
+    #: was left for the next round, or why it declined), one line each. Model
+    #: text, written to the site's owner; shown to a super user only.
     notes: list[Annotated[str, Field(max_length=MAX_DESIGN_NOTE_CHARS)]] = Field(
         default_factory=list, max_length=MAX_DESIGN_NOTES
     )

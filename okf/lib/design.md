@@ -92,8 +92,9 @@ its page's end, after its last section; it is never refused for that.
 `needs_more` is never true on a decline.
 
 `notes` is at most twenty lines of model text, each at most 1,000 characters,
-cut rather than refused; when `needs_more` is true its first line is the
-runtime's own, `This draft changes 6 parts; ask again for the rest.`
+cut rather than refused. A draft cut to its six parts has **no note of its
+own** for it: `needs_more` alone says so (the portal reads it from there, so a
+note would be read twice), and `notes` holds only what the plan wrote.
 `parts` is empty only for a **decline** (new pages, forms, outside services,
 a new section where none can go), with why in `notes`. `audit` is
 `{model_id, prompt_version, build_version, organization_id, calls}`,

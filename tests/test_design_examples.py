@@ -206,11 +206,12 @@ class TestAnUnmatchedAsk:
         assert 'data-mw-group="bullets"' in by[HERO_ID].html
         assert 'data-mw-enhance="accordion"' in by[FAQ_ID].html
 
-    def test_more_parts_in_scope_than_one_draft_changes_drafts_six_and_says_so(self) -> None:
+    def test_more_parts_in_scope_than_one_draft_changes_drafts_six_and_says_so_in_needs_more_alone(self) -> None:
         sections = [hero_part(section_id=f"7d1c2b3a-0000-4000-8000-00000000020{i}") for i in range(8)]
         result = drafted(ask=self.ASK, parts=sections)
         assert len(result.parts) == 6
-        assert result.notes[0] == design.MORE_NOTE
+        assert result.needs_more is True
+        assert result.notes == ["This is a stub design, written without a model."]
 
     def test_a_date_and_an_icon_are_marked_with_their_own_kinds(self) -> None:
         fields = [

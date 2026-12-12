@@ -124,11 +124,11 @@ def test_a_page_scope_draft_covers_the_page_with_the_layout_header_and_footer() 
     assert [c.call for c in response.audit.calls] == ["plan"] + ["part"] * len(response.parts)
 
 
-def test_more_than_six_candidates_draft_six_and_say_so() -> None:
+def test_more_than_six_candidates_draft_six_and_say_so_in_needs_more_alone() -> None:
     request, response = _answer("more-than-six")
     assert len(request["parts"]) > 6
     assert len(response.parts) == 6 and response.needs_more is True
-    assert response.notes[0] == "This draft changes 6 parts; ask again for the rest."
+    assert response.notes == ["This is a stub design, written without a model."]
 
 
 def test_new_sections_asked_for_together_are_anchored_to_each_other() -> None:

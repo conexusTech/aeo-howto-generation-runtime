@@ -32,7 +32,8 @@ design.deadline.json              the unmatched request with the gateway's
 design.page-scope.json            one page in scope with the layout, the
                                   header and the footer: a minimal design each
 design.more-than-six.json         eight parts in scope: the first six
-                                  drafted, and the note that says so
+                                  drafted, `needs_more` true and no note
+                                  of its own saying so
 design.anchors.json               a scripted plan adding two new sections
                                   under the hero, the second anchored to the
                                   first

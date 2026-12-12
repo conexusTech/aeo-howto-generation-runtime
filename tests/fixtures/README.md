@@ -68,7 +68,7 @@
   scripted decline: no part, one note, its usage, and a draft stopped at its
   deadline, `TIMED_OUT` with every call's usage, the stopped call's output
   estimated (`usage.estimated` true); one page in scope; eight
-  parts in scope, six drafted with `needs_more` and the note that say so; two new sections
+  parts in scope, six drafted with `needs_more` alone saying so; two new sections
   anchored to each other; a new section with its starting content, a line
   not in the ask dropped with its note; and an
   ask for a new section where none can go, refused before any call). The

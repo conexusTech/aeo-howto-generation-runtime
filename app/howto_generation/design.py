@@ -10,8 +10,9 @@ as a summary    call    anchors, D8         own design       parallel   part    
 1. **Plan** (`design_prompt.compose_plan`): one call sees every part in scope
    as a summary and chooses at most `MAX_DESIGN_DRAFT_PARTS` parts, existing
    or new, a shared direction in words and a brief for each; it says when the
-   ask needs more (`needs_more`, `MORE_NOTE`; a plan of more is cut to its
-   first six and says so), or declines with a note.
+   ask needs more (`needs_more`; a plan of more is cut to its first six and
+   says so in `needs_more` alone, with no note of its own), or declines with
+   a note.
 2. **Shape and scope of the plan**: each chosen part is in scope, or a new
    Custom code section on a page in scope placed after an anchor on that page
    or in the draft (D6), and only where the site can take one (D8); none twice.
@@ -83,8 +84,6 @@ GENERATION_FAILED = "GENERATION_FAILED"
 NEW_SECTIONS_UNAVAILABLE = "NEW_SECTIONS_UNAVAILABLE"
 TIMED_OUT = "TIMED_OUT"
 
-#: The runtime's own line when the ask needs more than one draft (D2).
-MORE_NOTE = f"This draft changes {MAX_DESIGN_DRAFT_PARTS} parts; ask again for the rest."
 #: How long calls told to stop get to report what they spent before the
 #: answer goes without waiting for them.
 STOP_GRACE_SECONDS = 10.0
@@ -592,7 +591,7 @@ def _answer(
         ],
     )
     needs_more = plan.needs_more and bool(parts)
-    notes = ([MORE_NOTE] if needs_more else []) + emptied + plan.notes
+    notes = emptied + plan.notes
     answer = DesignResponse(
         parts=parts, needs_more=needs_more, notes=notes[:MAX_DESIGN_NOTES], audit=audit, usage=usage
     )
