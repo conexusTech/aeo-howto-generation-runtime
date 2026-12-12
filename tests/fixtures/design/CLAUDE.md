@@ -40,6 +40,11 @@ A design is three files for one part:
   of them.
 - A button or a link never wraps mid-label: keep its words on one line (`white-space: nowrap`, and
   room for it), and let the row of buttons wrap instead.
+- The site's header may stick to the top of the screen. An element in a section that is
+  `position: sticky` sticks below it: `top: var(--mw-header-height, 0px)`, never `top: 0`. The header
+  sets that height while it sticks. An element sized to fill the screen while something sticks
+  (a sticky stage, or what scrolls beside it) takes the same height off:
+  `height: calc(100dvh - var(--mw-header-height, 0px))`.
 
 ## Field markers
 

@@ -8,6 +8,9 @@ Design calls (the plan and every part) get their own budget, `HOWTO_GENERATION_D
 the article and section copy keep `HOWTO_GENERATION_MAX_TOKENS`, 32000. `HOWTO_GENERATION_DESIGN_TIMEOUT_SECONDS`
 defaults to 900 (the gateway now sends 900 too), so a draft stops at 870 s. Concept: `lib/design`.
 
+The test copy of the gateway's design rules gains its sticky-header line (MS-4 F16), and the 11 design
+recordings were re-recorded from it; `--check` matches.
+
 ### Learning
 
 **A design call can spend its whole budget thinking and answer nothing.** Measured locally on 2026-12-12: 2 of 24
