@@ -231,6 +231,15 @@ nearer three, and thinking the API summarises or omits never streams in full,
 so the estimate is a lower bound. A billed call that ends with no answer raises `ModelCallFailed` carrying
 the usage, answered `GENERATION_FAILED` with it.
 
+⚠️ **The SDK's own retries stay on, and can bill input nobody records.** Up
+to two, with backoff, on a connection error, a timeout, 408, 409, 429 or 5xx,
+before an answer starts streaming: they absorb Bedrock's throttling, which a
+draft of up to seven calls at once meets. An attempt the provider billed but
+never answered (it read the prompt, then the connection failed) is retried,
+and its input appears in no usage. Rare; about $0.05 to $0.20 for a design
+call. Turning the retries off would trade that for drafts failing on
+throttling.
+
 ## The stub
 
 `stub_design_plan` and `stub_design_part`, served under

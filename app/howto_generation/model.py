@@ -1582,6 +1582,12 @@ class BedrockChatModel(ChatModel):
         # Lazy: this module imports without the SDK present.
         from anthropic import AnthropicBedrockMantle
 
+        # The SDK's own retries stay on (Q3): up to 2, with backoff, on a
+        # connection error, a timeout, 408, 409, 429 or 5xx, before an answer
+        # starts streaming; they absorb Bedrock's throttling. Their cost: an
+        # attempt the provider billed but never answered (it read the prompt,
+        # then the connection failed) is retried, and its input is billed with
+        # no usage to record. Rare; about $0.05 to $0.20 for a design call.
         self._client = AnthropicBedrockMantle(aws_region=aws_region)
         self._model_id = model_id
         self._max_tokens = max_tokens
