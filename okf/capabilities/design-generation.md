@@ -1,0 +1,44 @@
+---
+type: Capability
+title: A site's designs are drafted from a person's description, marking every field and writing no copy
+description: What the runtime does when the gateway asks it to draft designs (task "design") for a site's parts — what a draft must mark, what it may use, what it never writes, and how the worked examples hold.
+---
+
+# Design generation
+
+Given a person's description and the parts of a site in scope, the runtime drafts designs for up to six
+parts: markup and CSS that mark every field of the part, use only the approved libraries and the site's
+media, and write no copy. The gateway checks every draft before it is stored and a person decides what is
+published; the gateway owns that half (`aeo-backend`).
+
+**Seeded 2026-12-12** by `design-drafting` (Phase MS-4). The stub's answers are recorded fixtures, checked
+with `scripts/record_design_stub_fixtures.py --check`. Six real-model drafts through this runtime with the
+stub off, plus one re-proof of the decline, cost $2.56 in all, each cost recorded.
+
+#### Scenario: A draft marks every field and passes the check
+- GIVEN a description of a new hero layout for a predefined hero section
+- WHEN Meriwether drafts the design
+- THEN the draft marks every required field of the hero, uses only the approved libraries and the site's media, and passes the check
+
+**Checked by:** draft-marks-every-field
+
+#### Scenario: A draft respects reduced motion
+- GIVEN any drafted design with motion
+- WHEN it runs for a visitor who asked for reduced motion
+- THEN it shows a still form
+
+**Checked by:** reduced-motion-still
+
+#### Scenario: A draft writes no copy
+- GIVEN a description of a new Custom code section with a headline and no text from the person
+- WHEN Meriwether drafts it
+- THEN the headline field starts as a placeholder marked to replace
+
+**Checked by:** draft-writes-no-copy
+
+#### Scenario: The rules hold on every worked example
+- GIVEN the rules and every worked example they ship with
+- WHEN each example is drafted from its description
+- THEN every result passes the check with every field connected
+
+**Checked by:** worked-examples-hold
