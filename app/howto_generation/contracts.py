@@ -18,7 +18,7 @@ and should fail loudly rather than reach a gateway that will ignore it.
 from __future__ import annotations
 
 import json
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     AfterValidator,
@@ -1695,34 +1695,41 @@ class NewDesignSection(BaseModel):
         return {leaf.media for leaf in self.leaves() if isinstance(leaf, DesignMediaRef)}
 
 
-class DesignPartDraft(BaseModel):
-    """One part of a draft: the answer's shape, and the waiting draft's when
-    the gateway sends it back to be revised."""
-
-    model_config = _OUTBOUND
+class DesignTarget(BaseModel):
+    """The part a plan chose or a draft holds: a part in scope by `part` and
+    `section_id`, or a new Custom code section. A section names exactly one
+    of the two; the layout, header and footer name neither."""
 
     part: DesignPartKind
     #: A section in scope, by its id; or a new Custom code section.
     section_id: str | None = Field(default=None, pattern=_ID_PATTERN)
     new_section: NewDesignSection | None = None
-    html: _Html
-    css: _Css
-    js: _Js | None = None
-    #: What the design is, in a super user's words.
-    description: str = Field(min_length=1, max_length=MAX_DESIGN_DESCRIPTION_CHARS)
 
     @model_validator(mode="after")
-    def _one_target(self) -> DesignPartDraft:
+    def _one_target(self) -> Self:
         if self.part == "section":
             if (self.section_id is None) == (self.new_section is None):
-                raise ValueError("a section draft names exactly one of section_id and new_section")
+                raise ValueError("a section names exactly one of section_id and new_section")
         elif self.section_id is not None or self.new_section is not None:
-            raise ValueError(f"the {self.part} draft takes no section_id or new_section")
+            raise ValueError(f"the {self.part} takes no section_id or new_section")
         return self
 
     @property
     def label(self) -> str:
         return part_label(self.part, self.section_id, self.new_section.key if self.new_section else None)
+
+
+class DesignPartDraft(DesignTarget):
+    """One part of a draft: the answer's shape, and the waiting draft's when
+    the gateway sends it back to be revised."""
+
+    model_config = _OUTBOUND
+
+    html: _Html
+    css: _Css
+    js: _Js | None = None
+    #: What the design is, in a super user's words.
+    description: str = Field(min_length=1, max_length=MAX_DESIGN_DESCRIPTION_CHARS)
 
 
 def part_key(part: str, section_id: str | None) -> tuple[str, str | None]:

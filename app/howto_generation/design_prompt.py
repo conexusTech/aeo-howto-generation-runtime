@@ -33,7 +33,7 @@ import secrets
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field
 
 from app.howto_generation import plain_text
 from app.howto_generation.contracts import (
@@ -41,12 +41,9 @@ from app.howto_generation.contracts import (
     DesignExample,
     DesignFiles,
     DesignPart,
-    DesignPartKind,
     DesignRequest,
-    NewDesignSection,
-    _ID_PATTERN,
+    DesignTarget,
     part_key,
-    part_label,
 )
 
 PROMPT_VERSION = "design-4"
@@ -243,30 +240,13 @@ the design is delivered; prose outside it is discarded.
 """
 
 
-class PlannedPart(BaseModel):
-    """One part the plan chose: a part in scope by `part` and `section_id`,
-    or a new Custom code section; and its brief. Built from the model's
-    answer by `design.shape_plan`, which checks its scope."""
+class PlannedPart(DesignTarget):
+    """One part the plan chose and its brief. Built from the model's answer
+    by `design.shape_plan`, which checks its scope."""
 
     model_config = ConfigDict(extra="forbid")
 
-    part: DesignPartKind
-    section_id: str | None = Field(default=None, pattern=_ID_PATTERN)
-    new_section: NewDesignSection | None = None
     brief: str = Field(min_length=1)
-
-    @model_validator(mode="after")
-    def _one_target(self) -> PlannedPart:
-        if self.part == "section":
-            if (self.section_id is None) == (self.new_section is None):
-                raise ValueError("a section names exactly one of section_id and new_section")
-        elif self.section_id is not None or self.new_section is not None:
-            raise ValueError(f"the {self.part} takes no section_id or new_section")
-        return self
-
-    @property
-    def label(self) -> str:
-        return part_label(self.part, self.section_id, self.new_section.key if self.new_section else None)
 
 
 def _example_block(example: DesignExample) -> list[str]:
@@ -376,18 +356,18 @@ def compose_plan(request: DesignRequest) -> DesignPrompt:
 
 
 def starting_point(
-    request: DesignRequest, target: PlannedPart
+    request: DesignRequest, target: PlannedPart, part: DesignPart | None
 ) -> tuple[Literal["waiting", "own", "starting", "none"], DesignFiles | None, dict[str, Any]]:
     """Where a part's design starts, and a waiting new section's content: the
     waiting draft's design when the draft is being changed, else the part's
-    own, else its starting design, else nothing."""
+    own, else its starting design, else nothing. `part` is the part in scope
+    the target restyles, None for a new section."""
     waiting = next((w for w in request.waiting if w.label == target.label), None)
     if waiting is not None:
         files = DesignFiles(html=waiting.html, css=waiting.css, js=waiting.js)
         content = waiting.new_section.model_dump(mode="json")["content"] if waiting.new_section else {}
         return "waiting", files, content
-    part = next((p for p in request.parts if part_key(p.part, p.section_id) == part_key(target.part, target.section_id)), None)
-    if target.new_section is not None or part is None:
+    if part is None:
         return "none", None, {}
     if part.current is not None:
         return "own", part.current, {}
@@ -402,13 +382,16 @@ def compose_part(request: DesignRequest, target: PlannedPart, *, direction: str,
     the part, the design it starts from, the theme, the media and the check's
     reasons for this part. `stable` is `stable_half(request)`, the plan's
     own, built once and shared by every call of the draft."""
-    in_scope = next((p for p in request.parts if part_key(p.part, p.section_id) == part_key(target.part, target.section_id)), None)
+    in_scope: DesignPart | None = None
     if target.new_section is not None:
         new = target.new_section.model_dump(mode="json", exclude={"content"})
         part: dict[str, Any] = {"part": "section", "template": "custom_code", "new_section": new}
     else:
-        part = in_scope.model_dump(mode="json", exclude={"current", "start"}) if in_scope else {"part": target.part}
-    origin, current, content = starting_point(request, target)
+        # In scope: the plan's check placed every existing target there.
+        key = part_key(target.part, target.section_id)
+        in_scope = next(p for p in request.parts if part_key(p.part, p.section_id) == key)
+        part = in_scope.model_dump(mode="json", exclude={"current", "start"})
+    origin, current, content = starting_point(request, target, in_scope)
     reasons = [r.model_dump(mode="json") for r in request.previous if r.part == target.label]
     data: dict[str, Any] = {
         "ask": request.ask,

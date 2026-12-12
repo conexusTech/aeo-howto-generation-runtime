@@ -282,7 +282,7 @@ def shape_part(request: DesignRequest, target: PlannedPart, drafted: DraftedDesi
     if target.new_section is not None:
         if content is None:
             # A waiting new section the answer gave no content keeps its own.
-            content = design_prompt.starting_point(request, target)[2]
+            content = design_prompt.starting_point(request, target, None)[2]
         new = target.new_section.model_dump(exclude={"content"}) | {"content": content}
     try:
         draft = DesignPartDraft.model_validate(
