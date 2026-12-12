@@ -296,12 +296,16 @@ def shape_part(request: DesignRequest, target: PlannedPart, drafted: DraftedDesi
 
 
 def _words(text: str) -> str:
-    return " ".join(text.split())
+    """`text` as its words and stops, one space apart and wrapped in spaces,
+    so a match is always of whole words: "ree ship" is no part of "free
+    shipping", and "shipping" is part of "shipping,"."""
+    return " " + " ".join(re.findall(r"\w+|[^\w\s]", text)) + " "
 
 
 def kept_from_the_ask(request: DesignRequest, part: DesignPartDraft) -> tuple[DesignPartDraft, int]:
     """A new section's content with only the text the person gave (D7, Q2):
-    a text value is kept when the ask holds it, whitespace aside, or when the
+    a text value is kept when the ask holds it as whole words, whitespace
+    aside (`_words`), or when the
     waiting draft of the same section already does (it came from an earlier
     ask). Anything else is dropped, so the field starts empty and shows its
     placeholder; an entry left with nothing goes, and so does a list left
@@ -311,8 +315,8 @@ def kept_from_the_ask(request: DesignRequest, part: DesignPartDraft) -> tuple[De
         return part, 0
     waiting = next((w.new_section for w in request.waiting if w.label == part.label), None)
     earlier = [_words(leaf) for leaf in waiting.leaves() if isinstance(leaf, str)] if waiting else []
-    # "\n" never occurs in a whitespace-normalised value, so none can match
-    # across two sources.
+    # "\n" never occurs in a normalised value, so none can match across two
+    # sources.
     given = "\n".join([_words(request.ask), *earlier])
     dropped = 0
 

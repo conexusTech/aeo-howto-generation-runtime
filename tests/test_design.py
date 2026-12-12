@@ -540,6 +540,23 @@ class TestANewSectionsContent:
             "The plan's note.",
         ]
 
+    def test_text_is_kept_only_as_whole_words_of_the_ask(self) -> None:
+        # Fix 2, item 2: a fragment that cuts a word ("ree ship" in "free
+        # shipping") is not text the ask gave; a stop beside a word is no
+        # part of it.
+        content = {
+            "title": "free shipping",
+            "kicker": "We offer free shipping",
+            "body": "ree ship",
+            "tag": "shipping on",
+        }
+        model = scripted(plan_of(new_planned("story")), **{"new:story": designed(content=content)})
+        result = run(model, ask="Add a section saying: We offer free shipping, on every order.")
+        assert isinstance(result, DesignResponse), result
+        new = result.parts[0].new_section
+        assert new is not None
+        assert new.content == {"title": "free shipping", "kicker": "We offer free shipping"}
+
     def test_text_a_waiting_new_section_already_holds_is_kept_when_it_is_revised(self) -> None:
         # Its text came from an earlier ask; a revision's ask need not repeat it.
         waiting = new_draft("story")

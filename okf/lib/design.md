@@ -65,13 +65,19 @@ by its `section_id`, or a new Custom code section by `new_section`
   (at most 50, each its fields' text or media). At most 60 keys, 64 KiB as
   compact JSON. Only a new section carries content. **A draft writes no
   copy**: a text value is kept only when the ask holds it word for word,
-  whitespace aside (case counts), or when the waiting draft of the same
+  as **whole words** (`ree ship` is no part of `free shipping`; a stop beside
+  a word is no part of it), whitespace aside (case counts), or when the
+  waiting draft of the same
   section already does (it came from an earlier ask). Any other text is
   dropped, so its field starts empty and shows its placeholder; an entry
   left with nothing goes, and so does a list left with no entry. Media
   stays. Each new section that lost a value gets a runtime note, `The new
   section "<name>" starts with <n> empty fields: a draft keeps only words
   from the ask.`, after the needs-more line and before the plan's notes.
+  ⚠️ A known limit: words cut out of a negation are still the ask's words
+  (`we ship free` out of `don't say we ship free`), so they are kept. The
+  person reviews the draft before accepting it, which is where that is
+  caught.
 
 The gateway lays an answer over the waiting draft **by key**: a part in scope
 by `(part, section_id)`, a new section by its `key`. A waiting part the answer
