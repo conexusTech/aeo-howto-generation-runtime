@@ -42,7 +42,7 @@ Request:
 | `media` | At most forty picked media files: `id`, `kind`, `alt`, `name` |
 | `previous` | At most 200 check reasons for the last draft: `part`, `file`, `line`, `rule`, `message`. A part is `layout`, `header`, `footer`, a section id, or `new:<key>` for a new section of the waiting draft |
 | `timeout_seconds` | Optional, 60–900: the gateway's own timeout for this draft. Absent, `HOWTO_GENERATION_DESIGN_TIMEOUT_SECONDS` (480) stands in |
-| `waiting` | At most 40 parts: the draft being redrafted or revised, in the answer's part shape; each one in scope, a waiting new section on a page in scope, its key once |
+| `waiting` | At most 40 parts: the draft being redrafted or revised, in the answer's part shape; each one in scope, a waiting new section on a page in scope, its key once. Their files together at most **8 MiB** of UTF-8 |
 
 Design files are capped in UTF-8 bytes at the gateway's limits: `html` and
 `css` 64 KB, `js` 128 KB. A part in scope is known by `(part, section_id)`,

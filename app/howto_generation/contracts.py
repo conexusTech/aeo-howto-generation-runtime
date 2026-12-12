@@ -1381,8 +1381,10 @@ MAX_DESIGN_EXAMPLES = 12
 MAX_DESIGN_PARTS = 400
 #: Parts one draft changes, existing or new (D2).
 MAX_DESIGN_DRAFT_PARTS = 6
-#: The draft being revised or redrafted: what earlier answers built up.
+#: The draft being revised or redrafted: what earlier answers built up, and
+#: its files together in UTF-8 bytes (forty at every file cap would be ten MiB).
 MAX_DESIGN_WAITING = 40
+MAX_DESIGN_WAITING_BYTES = 8 * 1024 * 1024
 #: Every part's own design (`current`) together, in UTF-8 bytes.
 MAX_DESIGN_OWN_BYTES = 8 * 1024 * 1024
 #: Starting designs: one per (template, variant) a part without a design of
@@ -1456,6 +1458,10 @@ _NewKey = Annotated[str, Field(pattern=rf"^{_NEW_KEY}$")]
 _Anchor = Annotated[str, Field(pattern=rf"^(new:{_NEW_KEY}|[0-9A-Za-z][0-9A-Za-z-]{{0,63}})$")]
 
 
+def _files_bytes(html: str, css: str, js: str | None) -> int:
+    return sum(len(f.encode("utf-8")) for f in (html, css, js or ""))
+
+
 class DesignFiles(BaseModel):
     """A design's three files: `index.html`, `style.css`, `script.js`."""
 
@@ -1467,7 +1473,7 @@ class DesignFiles(BaseModel):
 
     def bytes(self) -> int:
         """Every file together, in UTF-8 bytes."""
-        return sum(len(f.encode("utf-8")) for f in (self.html, self.css, self.js or ""))
+        return _files_bytes(self.html, self.css, self.js)
 
 
 class DesignExample(DesignFiles):
@@ -1797,6 +1803,8 @@ class DesignRequest(BaseModel):
             raise ValueError(f"the parts' own designs are over {MAX_DESIGN_OWN_BYTES} bytes together")
         if sum(s.bytes() for s in self.starting) > MAX_DESIGN_STARTING_BYTES:
             raise ValueError(f"the starting designs are over {MAX_DESIGN_STARTING_BYTES} bytes together")
+        if sum(_files_bytes(w.html, w.css, w.js) for w in self.waiting) > MAX_DESIGN_WAITING_BYTES:
+            raise ValueError(f"the waiting draft is over {MAX_DESIGN_WAITING_BYTES} bytes together")
         page_ids = {p.id for p in self.pages}
         new_keys: list[str] = []
         for draft in self.waiting:

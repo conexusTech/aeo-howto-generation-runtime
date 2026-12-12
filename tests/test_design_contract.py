@@ -39,6 +39,7 @@ from app.howto_generation.contracts import (
     MAX_DESIGN_STARTING,
     MAX_DESIGN_STARTING_BYTES,
     MAX_DESIGN_WAITING,
+    MAX_DESIGN_WAITING_BYTES,
     DesignPartDraft,
     DesignRequest,
 )
@@ -648,6 +649,19 @@ class TestEveryBoundIsARefusal:
         assert (MAX_DESIGN_PARTS, MAX_DESIGN_DRAFT_PARTS, MAX_DESIGN_PAGES, MAX_DESIGN_WAITING) == (400, 6, 100, 40)
         assert (MAX_DESIGN_OWN_BYTES, MAX_DESIGN_STARTING, MAX_DESIGN_STARTING_BYTES) == (8 << 20, 120, 4 << 20)
         assert MAX_DESIGN_CONTENT_BYTES == 64 << 10
+        assert MAX_DESIGN_WAITING_BYTES == 8 << 20
+
+    def test_the_waiting_draft_at_its_byte_cap_parses_and_one_byte_over_is_refused(self) -> None:
+        # The waiting draft's files together, as for the parts' own designs:
+        # forty drafts at every file cap would be ten MiB.
+        each = MAX_DESIGN_HTML_BYTES + MAX_DESIGN_CSS_BYTES + MAX_DESIGN_JS_BYTES
+        full = {"html": "a" * MAX_DESIGN_HTML_BYTES, "css": "a" * MAX_DESIGN_CSS_BYTES, "js": "a" * MAX_DESIGN_JS_BYTES}
+        count = MAX_DESIGN_WAITING_BYTES // each
+        at = [new_draft(f"n{i}", after=None, **full) for i in range(count)]
+        assert count * each == MAX_DESIGN_WAITING_BYTES and count < MAX_DESIGN_WAITING
+        assert len(request(waiting=at).waiting) == count
+        over = at + [new_draft("last", after=None, html="a")]
+        _refused(payload(waiting=over), f"the waiting draft is over {MAX_DESIGN_WAITING_BYTES} bytes")
 
     def test_exactly_four_hundred_parts_parse(self) -> None:
         parts = [faq_part(section_id=f"s-{i}") for i in range(MAX_DESIGN_PARTS)]
