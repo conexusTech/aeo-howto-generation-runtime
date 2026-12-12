@@ -9,19 +9,25 @@ only:
 
 ```
 design.example-header.json        the whole site in scope, asked as the
-                                  header example asks: the stub's header
+                                  header example asks: the stub plans the
+                                  header and drafts it as that example
 design.new-section.json           nothing in scope, "a timeline of our
                                   history with photos": the stub's new
-                                  Custom code section, the timeline example
+                                  Custom code section, the timeline example,
+                                  after the last section of the first page
 design.unmatched.json             the hero and the footer in scope, an ask
                                   no example matches: a minimal design each
-design.model-output-invalid.json  a scripted model drafting the header,
-                                  which is not in scope on the unmatched
-                                  request: the refusal, with its usage
-design.decline.json               a scripted model declining an ask for a
+design.model-output-invalid.json  a scripted plan choosing the header, which
+                                  is not in scope on the unmatched request:
+                                  the refusal, with the plan's usage
+design.decline.json               a scripted plan declining an ask for a
                                   form, which the rules make impossible: no
                                   part, one note, its usage
 ```
+
+Every request is contract design-4: the scope, whether the site can take new
+sections, every part as a summary (its own design only when it has one, else
+the key of its starting design, sent once in `starting`).
 
 🔴 **Every scripted answer below is HAND-WRITTEN, never a model's output: no
 recording here is a real model call.**
@@ -87,20 +93,21 @@ def respond(request: dict[str, Any], name: str) -> dict[str, Any]:
     from app.howto_generation.contracts import DesignRequest, TokenUsage
     from app.howto_generation.model import DraftedDesign, FakeChatModel
 
-    drafted = None
+    plan = None
     if name == "model-output-invalid":
-        # HAND-WRITTEN: a header the request did not put in scope.
-        header = {"part": "header", "html": "<div></div>", "css": "", "description": "A calmer header."}
-        usage = TokenUsage(input_tokens=41200, output_tokens=6100, cache_read_tokens=38900, cache_write_tokens=0)
-        drafted = DraftedDesign(parts=[header], notes=[], tool_called=True, model_id=MODEL_ID, usage=usage)
+        # HAND-WRITTEN: a plan choosing a header the request did not put in scope.
+        header = {"part": "header", "brief": "A calmer header."}
+        usage = TokenUsage(input_tokens=41200, output_tokens=900, cache_read_tokens=0, cache_write_tokens=38900)
+        answer = {"direction": "Calm and quiet.", "parts": [header], "notes": []}
+        plan = DraftedDesign(answer=answer, tool_called=True, model_id=MODEL_ID, usage=usage)
     if name == "decline":
-        # HAND-WRITTEN: a decline, as the prompt asks for one.
+        # HAND-WRITTEN: a decline, as the plan prompt asks for one.
         note = "Forms are Form sections, placed from the site builder; a design cannot hold one."
-        usage = TokenUsage(input_tokens=40800, output_tokens=420, cache_read_tokens=38900, cache_write_tokens=0)
-        drafted = DraftedDesign(parts=[], notes=[note], tool_called=True, model_id=MODEL_ID, usage=usage)
+        usage = TokenUsage(input_tokens=40800, output_tokens=420, cache_read_tokens=0, cache_write_tokens=38900)
+        plan = DraftedDesign(answer={"parts": [], "notes": [note]}, tool_called=True, model_id=MODEL_ID, usage=usage)
     result = design.handle(
         DesignRequest.model_validate(request),
-        model=FakeChatModel(design=drafted),
+        model=FakeChatModel(design_plan=plan),
         settings=Settings(HOWTO_GENERATION_MODEL_ID=MODEL_ID, HOWTO_GENERATION_BUILD_VERSION=""),
     )
     answer: dict[str, Any] = result.model_dump(mode="json")

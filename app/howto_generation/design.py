@@ -1,23 +1,28 @@
 """`task: "design"`: the designs one ask needs, end to end (Phase MS-4
-`design-drafting`).
+`design-drafting`, design-4: drafting at the size of a real site).
 
 ```
-compose  ->  MODEL  ->  shape and scope  ->  audit
-nonce        emit       every part in scope,
-data block   tool       each file within its cap
+compose plan -> PLAN -> shape and scope -> compose parts -> PART x N -> shape -> audit
+every part      one     at most 6 parts,    each with its    in         each    every
+as a summary    call    anchors, D8         own design       parallel   part    call
 ```
 
-1. **Compose** (`design_prompt`): the task, the rules and the worked examples
-   as the cached half; the ask and the site as one nonce-tagged data block.
-2. **Draft.** The only model call, through the emit tool, streamed.
-3. **Shape and scope, and only those**: not cut off at the token budget; the
-   tool called; at least one part, or none with a note saying why (a decline),
-   each with only the keys a part has (others dropped), its files within the
-   gateway's byte caps, a description; each part one the request put in scope
-   (`layout`, `header` or `footer` as sent, a section by its id), or a new
-   section on a page the request sent, at a place that page has; no part
-   twice. Anything else is `MODEL_OUTPUT_INVALID`, carrying the usage spent.
-4. **Audit:** the model, the prompt version, the build and the organization.
+1. **Plan** (`design_prompt.compose_plan`): one call sees every part in scope
+   as a summary and chooses at most `MAX_DESIGN_DRAFT_PARTS` parts, existing
+   or new, a shared direction in words and a brief for each; it says when the
+   ask needs more (`MORE_NOTE`), or declines with a note.
+2. **Shape and scope of the plan**: each chosen part is in scope, or a new
+   Custom code section on a page in scope placed after an anchor on that page
+   or in the draft (D6), and only where the site can take one (D8); none twice.
+3. **Parts** (`design_prompt.compose_part`): one call per chosen part, all at
+   once, each given the ask, the direction and its brief (as data), the rules,
+   the part's fields and the design it starts from.
+4. **Shape and scope of each part**, as before: not cut off, the tool called,
+   only a part's keys, its files within the gateway's caps, a description; a
+   new section's content naming only media the person picked (D7).
+5. **Whole or nothing.** The first call that fails stops the others and fails
+   the draft, its check named; every answer carries the usage every call
+   spent, summed, and a draft's audit lists every call.
 
 🔴 **Every design rule is the gateway's check**, run on whatever this returns.
 This runtime never judges markup, CSS or script.
@@ -31,7 +36,14 @@ own input. The gateway must not show that message to a person or log it.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import re
+import threading
+import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from typing import Any
 
 from pydantic import ValidationError
@@ -39,30 +51,68 @@ from pydantic import ValidationError
 from app.config import Settings
 from app.howto_generation import design_prompt
 from app.howto_generation.contracts import (
+    MAX_DESIGN_DRAFT_PARTS,
     MAX_DESIGN_NOTE_CHARS,
     MAX_DESIGN_NOTES,
     DesignAudit,
+    DesignCall,
     DesignPartDraft,
     DesignRequest,
     DesignResponse,
     ErrorResponse,
+    NewDesignSection,
     TokenUsage,
     part_key,
 )
-from app.howto_generation.model import ChatModel, DraftedDesign, ModelCallFailed
+from app.howto_generation.design_prompt import (
+    MAX_DESIGN_BRIEF_CHARS,
+    MAX_DESIGN_DIRECTION_CHARS,
+    MAX_DESIGN_PROMPT_CHARS,
+    DesignPrompt,
+    PlannedPart,
+)
+from app.howto_generation.model import CallControl, ChatModel, DraftedDesign, ModelCallFailed, ModelCallStopped
 
 logger = logging.getLogger(__name__)
 
+INVALID_REQUEST = "INVALID_REQUEST"
 MODEL_OUTPUT_INVALID = "MODEL_OUTPUT_INVALID"
 GENERATION_FAILED = "GENERATION_FAILED"
+#: D8: the site's template set has no Custom code, and the ask needs a new section.
+NEW_SECTIONS_UNAVAILABLE = "NEW_SECTIONS_UNAVAILABLE"
 
-#: The keys a drafted part may carry; any other key the model adds is dropped.
-_PART_KEYS = frozenset(DesignPartDraft.model_fields)
-_NEW_SECTION_KEYS = frozenset({"page_id", "position", "name"})
+#: The runtime's own line when the ask needs more than one draft (D2).
+MORE_NOTE = f"This draft changes {MAX_DESIGN_DRAFT_PARTS} parts; ask again for the rest."
+#: How long calls told to stop get to report what they spent before the
+#: answer goes without waiting for them.
+STOP_GRACE_SECONDS = 10.0
+
+#: The keys a planned part and a drafted part may carry; any other key the
+#: model adds is dropped.
+_PLAN_KEYS = frozenset({"part", "section_id", "new_section", "brief"})
+_NEW_KEYS = frozenset({"key", "page_id", "after", "name"})
+_PART_KEYS = frozenset({"html", "css", "js", "description", "content"})
+
+#: A word between the verb and "section" that is not a preposition, so "add a
+#: gap between sections" is not an ask for one.
+_FILLER = r"(?:(?!(?:to|in|on|into|onto|between|of|for|from|after|before|under|above|below|within|inside|across|at|by|with)\b)[\w-]+\s+){0,2}"
+#: An ask that plainly asks for new sections (D8): "add a timeline section",
+#: "a new section", "insert two sections". Bounded input (the ask is at most
+#: 4,000 characters) and no nested quantifier. It only saves a plan call: an
+#: ask it misses still meets the plan's own refusal.
+_ASKS_FOR_NEW_SECTIONS = re.compile(
+    rf"\b(?:new|extra|additional)\s+{_FILLER}sections?\b"
+    rf"|\b(?:add|insert|create|include)\s+(?:a|an|another|one|two|three|four|five|six|some|more|\d+)\s+{_FILLER}sections?\b",
+    re.IGNORECASE,
+)
+
+
+def asks_for_new_sections(ask: str) -> bool:
+    return _ASKS_FOR_NEW_SECTIONS.search(ask) is not None
 
 
 class OutOfShape(Exception):
-    """The answer failed a shape or scope check: `check` names which."""
+    """An answer failed a shape or scope check: `check` names which."""
 
     def __init__(self, check: str, message: str) -> None:
         super().__init__(message)
@@ -70,152 +120,342 @@ class OutOfShape(Exception):
         self.message = message
 
 
-def _allowlisted(raw: Any) -> dict[str, Any]:
+class NewSectionsUnavailable(Exception):
+    """The plan chose a new section on a site that can take none (D8)."""
+
+
+@dataclass(frozen=True)
+class Plan:
+    direction: str
+    parts: list[PlannedPart]
+    needs_more: bool
+    notes: list[str]
+    model_id: str | None
+
+
+def _notes(raw: Any) -> list[str]:
+    """The model's notes: non-strings dropped, each cut to its cap."""
+    notes = raw if isinstance(raw, list) else []
+    return [n.strip()[:MAX_DESIGN_NOTE_CHARS] for n in notes if isinstance(n, str) and n.strip()]
+
+
+def _answered(drafted: DraftedDesign, what: str) -> dict[str, Any]:
+    """The tool's input, or `OutOfShape`: never a cut-off answer (it can
+    still parse, as a smaller one), never one with no tool call."""
+    if drafted.stop_reason == "max_tokens":
+        raise OutOfShape("truncated", f"{what}: the model's answer was cut off at its token budget")
+    if not drafted.tool_called or not isinstance(drafted.answer, dict):
+        raise OutOfShape("no_tool_call", f"{what}: the model did not call the emit tool")
+    return drafted.answer
+
+
+def _invalid(what: str, exc: ValidationError) -> OutOfShape:
+    # Locations only: pydantic's messages quote the model's text.
+    where = sorted({".".join(str(x) for x in e["loc"]) for e in exc.errors()})[:5]
+    return OutOfShape("invalid_part", f"{what} failed validation at {', '.join(where)}")
+
+
+def _planned(raw: Any) -> Any:
+    """A planned part's own keys, the brief stripped and cut."""
     if not isinstance(raw, dict):
-        raise OutOfShape("part_not_object", "a drafted part is not an object")
-    part = {k: v for k, v in raw.items() if k in _PART_KEYS}
+        return raw
+    part = {k: v for k, v in raw.items() if k in _PLAN_KEYS}
     if isinstance(part.get("new_section"), dict):
-        part["new_section"] = {k: v for k, v in part["new_section"].items() if k in _NEW_SECTION_KEYS}
-    # An empty script is no script.
-    if isinstance(part.get("js"), str) and not part["js"].strip():
-        part["js"] = None
+        part["new_section"] = {k: v for k, v in part["new_section"].items() if k in _NEW_KEYS}
+    if isinstance(part.get("brief"), str):
+        part["brief"] = part["brief"].strip()[:MAX_DESIGN_BRIEF_CHARS]
     return part
 
 
-def shape(
-    request: DesignRequest, drafted: DraftedDesign, *, audit: DesignAudit, usage: TokenUsage
-) -> DesignResponse:
-    """The answer, or `OutOfShape`. Notes are the model's asides, not designs:
-    non-strings are dropped and the rest cut to their caps rather than
-    refusing a whole draft over one."""
-    if drafted.stop_reason == "max_tokens":
-        # A cut-off answer can still parse: a whole-site draft missing its
-        # last parts reads as a smaller draft. Never take one.
-        raise OutOfShape("truncated", "the model's answer was cut off at its token budget")
-    if not drafted.tool_called:
-        raise OutOfShape("no_tool_call", "the model did not call the emit tool")
-    raw_notes = drafted.notes if isinstance(drafted.notes, list) else []
-    notes = [n.strip()[:MAX_DESIGN_NOTE_CHARS] for n in raw_notes if isinstance(n, str) and n.strip()]
-    # No part is a decline only when a note says why.
-    if not isinstance(drafted.parts, list) or (not drafted.parts and not notes):
-        raise OutOfShape("no_parts", "the model drafted no part and gave no reason")
+def _placed_in_scope(request: DesignRequest, parts: list[PlannedPart]) -> None:
+    """Every chosen part is in scope, none twice; a new section is on a page
+    in scope, where the site can take one, after an anchor on that page: one
+    of its sections, or another new section of the draft (this plan's or the
+    waiting draft's) on the same page, never in a loop."""
+    in_scope = {part_key(p.part, p.section_id) for p in request.parts}
+    on_page = {p.id: {s.id for s in p.sections} for p in request.pages}
+    placed: dict[str, NewDesignSection] = {
+        w.new_section.key: w.new_section for w in request.waiting if w.new_section is not None
+    }
+    seen: set[tuple[str, str | None]] = set()
+    news: list[NewDesignSection] = []
+    for part in parts:
+        new = part.new_section
+        key = part_key(part.part, part.section_id) if new is None else ("new", new.key)
+        if key in seen:
+            raise OutOfShape("part_repeated", f"the plan chose a {part.part} part twice")
+        seen.add(key)
+        if new is None:
+            if key not in in_scope:
+                raise OutOfShape("unknown_part", f"the plan chose a {part.part} part that is not in scope")
+            continue
+        if not request.can_add_sections:
+            raise NewSectionsUnavailable()
+        if new.page_id not in on_page:
+            raise OutOfShape("unknown_page", "the plan places a new section on a page not in scope")
+        placed[new.key] = new
+        news.append(new)
+    for new in news:
+        if new.after is None:
+            continue
+        if new.after.startswith("new:"):
+            other = placed.get(new.after[4:])
+            if other is None or other.key == new.key or other.page_id != new.page_id:
+                raise OutOfShape("unknown_anchor", "the plan places a new section after one not on its page")
+        elif new.after not in on_page[new.page_id]:
+            raise OutOfShape("unknown_anchor", "the plan places a new section after a section not on its page")
+    for new in news:
+        # A chain longer than every new section there is has come round again.
+        after, steps = new.after, 0
+        while after is not None and after.startswith("new:"):
+            steps += 1
+            if steps > len(placed):
+                raise OutOfShape("anchor_cycle", "the plan's new sections are placed after each other in a loop")
+            follows = placed.get(after[4:])
+            after = follows.after if follows is not None else None
+
+
+def shape_plan(request: DesignRequest, drafted: DraftedDesign) -> Plan:
+    """The plan, or `OutOfShape` (or `NewSectionsUnavailable`). No part with
+    a note is a decline."""
+    answer = _answered(drafted, "the plan")
+    notes = _notes(answer.get("notes"))
+    raw = answer.get("parts")
+    if not isinstance(raw, list) or (not raw and not notes):
+        raise OutOfShape("no_parts", "the plan chose no part and gave no reason")
+    if len(raw) > MAX_DESIGN_DRAFT_PARTS:
+        raise OutOfShape("too_many_parts", f"the plan chose more than the {MAX_DESIGN_DRAFT_PARTS} parts one draft changes")
+    direction = answer.get("direction")
+    if raw and (not isinstance(direction, str) or not direction.strip()):
+        raise OutOfShape("no_direction", "the plan gave no direction")
     try:
-        answer = DesignResponse.model_validate(
-            {
-                "parts": [_allowlisted(p) for p in drafted.parts],
-                "notes": notes[:MAX_DESIGN_NOTES],
-                "audit": audit.model_dump(),
-                "usage": usage.model_dump(),
-            }
+        parts = [PlannedPart.model_validate(_planned(p)) for p in raw]
+    except ValidationError as exc:
+        raise _invalid("the plan's parts", exc) from None
+    _placed_in_scope(request, parts)
+    return Plan(
+        direction=direction.strip()[:MAX_DESIGN_DIRECTION_CHARS] if isinstance(direction, str) else "",
+        parts=parts,
+        needs_more=answer.get("needs_more") is True,
+        notes=notes,
+        model_id=drafted.model_id,
+    )
+
+
+def shape_part(request: DesignRequest, target: PlannedPart, drafted: DraftedDesign) -> DesignPartDraft:
+    """One part's design as the plan placed it, or `OutOfShape`. Content is
+    kept for a new section only; another key the model adds is dropped."""
+    what = f"the {target.part} part"
+    answer = _answered(drafted, what)
+    kept = {k: v for k, v in answer.items() if k in _PART_KEYS}
+    content = kept.pop("content", None)
+    # An empty script is no script.
+    if isinstance(kept.get("js"), str) and not kept["js"].strip():
+        kept["js"] = None
+    new = None
+    if target.new_section is not None:
+        if content is None:
+            # A waiting new section the answer gave no content keeps its own.
+            content = design_prompt.starting_point(request, target)[2]
+        new = target.new_section.model_dump(exclude={"content"}) | {"content": content}
+    try:
+        draft = DesignPartDraft.model_validate(
+            {"part": target.part, "section_id": target.section_id, "new_section": new, **kept}
         )
     except ValidationError as exc:
-        # Locations only: pydantic's messages quote the model's text.
-        where = sorted({".".join(str(x) for x in e["loc"]) for e in exc.errors()})[:5]
-        raise OutOfShape("invalid_part", f"the drafted designs failed validation at {', '.join(where)}") from None
-
-    in_scope = {part_key(p.part, p.section_id) for p in request.parts}
-    places = {page.id: len(page.sections) for page in request.pages}
-    seen: set[tuple[str, str | None]] = set()
-    for part in answer.parts:
-        if part.new_section is not None:
-            room = places.get(part.new_section.page_id)
-            if room is None:
-                raise OutOfShape("unknown_page", "a new section is placed on a page not in scope")
-            if part.new_section.position > room:
-                raise OutOfShape("unknown_place", "a new section is placed past the end of its page")
-            continue
-        key = part_key(part.part, part.section_id)
-        if key not in in_scope:
-            raise OutOfShape("unknown_part", f"the model drafted a {part.part} part that is not in scope")
-        if key in seen:
-            raise OutOfShape("part_repeated", f"the model drafted a {part.part} part twice")
-        seen.add(key)
-    return answer
+        raise _invalid(f"{what}'s design", exc) from None
+    if draft.new_section is not None and not draft.new_section.media_ids() <= {m.id for m in request.media}:
+        raise OutOfShape("unknown_media", "a new section's content names a media file the person did not pick")
+    return draft
 
 
-def _failed_after_billing(request: DesignRequest, failure: ModelCallFailed) -> ErrorResponse:
-    """`GENERATION_FAILED` carrying what the billed calls spent. Ids, token
-    counts and the cause's type only."""
-    usage = failure.usage
-    logger.warning(
-        "design: generation failed after a billed call (%s) request_id=%s "
-        "organization_id=%s input_tokens=%s output_tokens=%s",
-        type(failure.__cause__).__name__ if failure.__cause__ else "no tool call",
-        request.request_id,
-        request.organization_id,
-        usage.input_tokens,
-        usage.output_tokens,
-    )
-    return ErrorResponse(
-        error_code=GENERATION_FAILED,
-        message=(
-            "generation failed after a billed model call. The runtime logs carry "
-            "the detail; this response deliberately does not."
-        ),
-        usage=usage,
-    )
+async def _together(
+    pool: ThreadPoolExecutor, jobs: list[Callable[[], Any]], deadline: float | None, stop: threading.Event
+) -> tuple[list[Any], bool]:
+    """Run `jobs` at once on `pool`. Each job's result or the exception it
+    raised, in order (None for one still running after the grace), and
+    whether the deadline passed first. The first job to raise, or the
+    deadline, sets `stop`; the others then get `STOP_GRACE_SECONDS` to stop
+    and report what they spent."""
+    loop = asyncio.get_running_loop()
+    futures = [loop.run_in_executor(pool, job) for job in jobs]
+    wait = None if deadline is None else max(0.0, deadline - time.monotonic())
+    _, pending = await asyncio.wait(futures, timeout=wait, return_when=asyncio.FIRST_EXCEPTION)
+    timed_out = bool(pending) and not any(f.done() and f.exception() is not None for f in futures)
+    if pending:
+        stop.set()
+        await asyncio.wait(pending, timeout=STOP_GRACE_SECONDS)
+    outcomes = [(f.exception() if f.exception() is not None else f.result()) if f.done() else None for f in futures]
+    return outcomes, timed_out
 
 
-def handle(request: DesignRequest, *, model: ChatModel, settings: Settings) -> DesignResponse | ErrorResponse:
-    """Draft the designs one ask needs, shape- and scope-checked, with the audit."""
-    prompt = design_prompt.compose(request)
-    if prompt.size() > design_prompt.MAX_DESIGN_PROMPT_CHARS:
-        # Every piece is capped, but together they can outgrow the model's
-        # context: refused before any spend, as the gateway's own bad body is.
+@dataclass
+class _Draft:
+    """One request's calls: each one's label (None: the plan) and control."""
+
+    request: DesignRequest
+    calls: list[tuple[str | None, CallControl]]
+
+    def usage(self) -> TokenUsage:
+        """What every call has spent so far, summed."""
+        total = TokenUsage()
+        for _, control in self.calls:
+            total = total + control.spent
+        return total
+
+    def refused(self, code: str, message: str, *, log: str) -> ErrorResponse:
+        usage = self.usage()
         logger.warning(
-            "design: request over the prompt cap request_id=%s organization_id=%s prompt_chars=%s",
-            request.request_id,
-            request.organization_id,
-            prompt.size(),
-        )
-        return ErrorResponse(
-            error_code="INVALID_REQUEST",
-            message=(
-                f"the request makes a prompt of {prompt.size()} characters, over the "
-                f"{design_prompt.MAX_DESIGN_PROMPT_CHARS} the model's context holds; send fewer "
-                "or smaller worked examples or parts"
-            ),
-        )
-    try:
-        drafted = model.draft_design(prompt=prompt)
-    except ModelCallFailed as failure:
-        return _failed_after_billing(request, failure)
-    usage = drafted.usage or TokenUsage()
-    audit = DesignAudit(
-        model_id=drafted.model_id or settings.HOWTO_GENERATION_MODEL_ID,
-        prompt_version=design_prompt.PROMPT_VERSION,
-        build_version=settings.HOWTO_GENERATION_BUILD_VERSION or None,
-        organization_id=request.organization_id,
-    )
-
-    try:
-        answer = shape(request, drafted, audit=audit, usage=usage)
-    except OutOfShape as failure:
-        logger.warning(
-            "design: model output invalid (%s) request_id=%s organization_id=%s "
-            "parts_in_scope=%s drafted=%s input_tokens=%s output_tokens=%s",
-            failure.check,
-            request.request_id,
-            request.organization_id,
-            len(request.parts),
-            len(drafted.parts) if isinstance(drafted.parts, list) else None,
+            "design: %s (%s) request_id=%s organization_id=%s calls=%s input_tokens=%s output_tokens=%s",
+            code,
+            log,
+            self.request.request_id,
+            self.request.organization_id,
+            len(self.calls),
             usage.input_tokens,
             usage.output_tokens,
         )
-        return ErrorResponse(
-            error_code=MODEL_OUTPUT_INVALID,
-            message=f"the model's answer failed a shape check ({failure.check}): {failure.message}",
-            usage=usage,
-        )
+        return ErrorResponse(error_code=code, message=message, usage=usage)
 
+    def failed(self, failure: BaseException, what: str) -> ErrorResponse:
+        """The answer to the call that failed first."""
+        if isinstance(failure, OutOfShape):
+            message = f"the model's answer failed a shape check ({failure.check}): {failure.message}"
+            return self.refused(MODEL_OUTPUT_INVALID, message, log=f"{what}: {failure.check}")
+        if isinstance(failure, NewSectionsUnavailable):
+            message = "the plan needs a new section, and this site's template set has no Custom code"
+            return self.refused(NEW_SECTIONS_UNAVAILABLE, message, log=f"{what}: a new section")
+        if not isinstance(failure, ModelCallFailed):
+            # The type and the traceback, as the server logs any failure; the
+            # answer carries neither.
+            logger.error("design: %s raised %s", what, type(failure).__name__, exc_info=failure)
+        message = "generation failed after a billed model call. The runtime logs carry the detail; this response deliberately does not."
+        return self.refused(GENERATION_FAILED, message, log=f"{what}: {type(failure).__name__}")
+
+
+def _failure(outcomes: list[Any]) -> int | None:
+    """The index of the call that failed first: a call that raised on its
+    own, before any told to stop."""
+    raised = [i for i, o in enumerate(outcomes) if isinstance(o, BaseException)]
+    own = [i for i in raised if not isinstance(outcomes[i], ModelCallStopped)]
+    return (own or raised or [None])[0]
+
+
+def handle(request: DesignRequest, *, model: ChatModel, settings: Settings) -> DesignResponse | ErrorResponse:
+    """Plan, then draft the chosen parts in parallel; shape- and
+    scope-checked, whole or not at all, with the audit. Synchronous, as every
+    task's `handle` is: the server runs it off the event loop."""
+    return asyncio.run(_handle(request, model=model, settings=settings))
+
+
+async def _handle(request: DesignRequest, *, model: ChatModel, settings: Settings) -> DesignResponse | ErrorResponse:
+    draft = _Draft(request=request, calls=[])
+    if not request.can_add_sections and asks_for_new_sections(request.ask):
+        # D8: answered before any spend, so with no usage.
+        logger.warning(
+            "design: %s (the ask, before any call) request_id=%s organization_id=%s",
+            NEW_SECTIONS_UNAVAILABLE,
+            request.request_id,
+            request.organization_id,
+        )
+        return ErrorResponse(
+            error_code=NEW_SECTIONS_UNAVAILABLE,
+            message="the ask is for new sections, and this site's template set has no Custom code",
+        )
+    plan_prompt = design_prompt.compose_plan(request)
+    if plan_prompt.size() > MAX_DESIGN_PROMPT_CHARS:
+        # Every piece is capped, but together they can outgrow the model's
+        # context: refused before any spend, as the gateway's own bad body is.
+        return _too_big(draft, plan_prompt, "the plan")
+
+    deadline: float | None = None
+    stop = threading.Event()
+    pool = ThreadPoolExecutor(max_workers=1 + MAX_DESIGN_DRAFT_PARTS, thread_name_prefix="design")
+    try:
+        plan_control = CallControl(stop=stop, deadline=deadline)
+        draft.calls.append((None, plan_control))
+        (planned,), _ = await _together(
+            pool,
+            [lambda: shape_plan(request, model.plan_design(prompt=plan_prompt, control=plan_control))],
+            deadline,
+            stop,
+        )
+        if isinstance(planned, BaseException):
+            return draft.failed(planned, "the plan")
+        plan: Plan = planned
+        audit_model = plan.model_id or settings.HOWTO_GENERATION_MODEL_ID
+        if not plan.parts:
+            return _answer(draft, plan, [], audit_model, settings)
+
+        stable = design_prompt.stable_half(request, design_prompt.PART_SYSTEM)
+        prompts = [design_prompt.compose_part(request, t, direction=plan.direction, stable=stable) for t in plan.parts]
+        too_big = next((p for p in prompts if p.size() > MAX_DESIGN_PROMPT_CHARS), None)
+        if too_big is not None:
+            return _too_big(draft, too_big, "a part")
+        jobs: list[Callable[[], Any]] = []
+        for prompt in prompts:
+            assert prompt.target is not None
+            control = CallControl(stop=stop, deadline=deadline)
+            draft.calls.append((prompt.target.label, control))
+            jobs.append(_part_job(request, model, prompt, control))
+        outcomes, _ = await _together(pool, jobs, deadline, stop)
+        failed = _failure(outcomes)
+        if failed is not None:
+            return draft.failed(outcomes[failed], f"the {plan.parts[failed].part} part")
+        return _answer(draft, plan, outcomes, audit_model, settings)
+    finally:
+        # A call still running after the grace finishes on its own; the
+        # answer does not wait for it.
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
+def _part_job(
+    request: DesignRequest, model: ChatModel, prompt: DesignPrompt, control: CallControl
+) -> Callable[[], DesignPartDraft]:
+    target = prompt.target
+    assert target is not None
+    return lambda: shape_part(request, target, model.draft_design_part(prompt=prompt, control=control))
+
+
+def _too_big(draft: _Draft, prompt: DesignPrompt, what: str) -> ErrorResponse:
+    message = (
+        f"the request makes a prompt of {prompt.size()} characters for {what}, over the "
+        f"{MAX_DESIGN_PROMPT_CHARS} the model's context holds; send fewer or smaller worked examples or designs"
+    )
+    answer = draft.refused(INVALID_REQUEST, message, log=f"{what}: {prompt.size()} prompt characters")
+    # Before any call, nothing was spent and the body stays the two keys it
+    # always was.
+    return answer if draft.calls else ErrorResponse(error_code=INVALID_REQUEST, message=message)
+
+
+def _answer(
+    draft: _Draft, plan: Plan, parts: list[DesignPartDraft], model_id: str, settings: Settings
+) -> DesignResponse:
+    request = draft.request
+    usage = draft.usage()
+    audit = DesignAudit(
+        model_id=model_id,
+        prompt_version=design_prompt.PROMPT_VERSION,
+        build_version=settings.HOWTO_GENERATION_BUILD_VERSION or None,
+        organization_id=request.organization_id,
+        calls=[
+            DesignCall(call="plan" if label is None else "part", part=label, usage=control.spent)
+            for label, control in draft.calls
+        ],
+    )
+    notes = ([MORE_NOTE] if plan.needs_more and parts else []) + plan.notes
+    answer = DesignResponse(parts=parts, notes=notes[:MAX_DESIGN_NOTES], audit=audit, usage=usage)
     logger.info(
-        "design: drafted request_id=%s organization_id=%s parts=%s new_sections=%s "
-        "notes=%s input_tokens=%s output_tokens=%s",
+        "design: drafted request_id=%s organization_id=%s scope=%s parts=%s new_sections=%s needs_more=%s "
+        "notes=%s calls=%s input_tokens=%s output_tokens=%s",
         request.request_id,
         request.organization_id,
+        request.scope,
         [p.part for p in answer.parts],
         sum(1 for p in answer.parts if p.new_section is not None),
+        plan.needs_more,
         len(answer.notes),
+        len(draft.calls),
         usage.input_tokens,
         usage.output_tokens,
     )

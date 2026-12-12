@@ -1,4 +1,5 @@
-"""`task: "design"`: the request contract (Phase MS-4 `design-drafting`).
+"""`task: "design"`: the request contract, design-4 (Phase MS-4
+`design-drafting`, drafting at the size of a real site).
 
 Strict at every level, like `review_reply`: this runtime fixes the contract
 and the gateway mirrors `tests/fixtures/design.*.json`. An unknown key in any
@@ -14,6 +15,7 @@ the request carries.
 from __future__ import annotations
 
 import copy
+import json
 from pathlib import Path
 from typing import Any
 
@@ -23,13 +25,21 @@ from pydantic import ValidationError
 from app.howto_generation.contracts import (
     MAX_DESIGN_ABOUT_BYTES,
     MAX_DESIGN_ASK_CHARS,
+    MAX_DESIGN_CONTENT_BYTES,
     MAX_DESIGN_CSS_BYTES,
+    MAX_DESIGN_DRAFT_PARTS,
     MAX_DESIGN_EXAMPLES,
     MAX_DESIGN_HTML_BYTES,
     MAX_DESIGN_JS_BYTES,
+    MAX_DESIGN_OWN_BYTES,
+    MAX_DESIGN_PAGES,
     MAX_DESIGN_PARTS,
     MAX_DESIGN_REASONS,
     MAX_DESIGN_RULES_BYTES,
+    MAX_DESIGN_STARTING,
+    MAX_DESIGN_STARTING_BYTES,
+    MAX_DESIGN_WAITING,
+    DesignPartDraft,
     DesignRequest,
 )
 
@@ -119,11 +129,23 @@ HOME = "5a5a5a5a-0000-4000-8000-000000000001"
 ABOUT = "5a5a5a5a-0000-4000-8000-000000000002"
 
 
+#: The starting design the header and every section without a design of its
+#: own start from in these requests: one per (template, variant), by key.
+HEADER_START = "header"
+FAQ_START = "faq:accordion"
+
+
+def starting(key: str) -> dict[str, Any]:
+    return {"key": key, "html": f'<div class="start" data-start="{key}"></div>', "css": ".start { display: grid; }", "js": None}
+
+
 def hero_part(**overrides: Any) -> dict[str, Any]:
+    """The hero, with a design of its own."""
     part: dict[str, Any] = {
         "part": "section",
         "section_id": HERO_ID,
         "template": "hero_split",
+        "variant": "Split left",
         "name": "Split hero",
         "fields": copy.deepcopy(HERO_SPLIT_FIELDS),
         "enhancers": [],
@@ -139,19 +161,37 @@ def hero_part(**overrides: Any) -> dict[str, Any]:
     return part
 
 
+def faq_part(**overrides: Any) -> dict[str, Any]:
+    """The FAQ, with no design of its own: it starts from its template's."""
+    part: dict[str, Any] = {
+        "part": "section",
+        "section_id": FAQ_ID,
+        "template": "faq",
+        "variant": "Accordion",
+        "name": "FAQ",
+        "fields": [text("heading"), {"key": "items", "kind": "group", "fields": [text("question"), text("answer")]}],
+        "enhancers": ["accordion"],
+        "start": FAQ_START,
+    }
+    part.update(overrides)
+    return part
+
+
 def site_parts() -> list[dict[str, Any]]:
-    """The layout, header, footer and a hero, each with its current design."""
-    current = {"html": "<div></div>", "css": "", "js": None}
+    """The layout (a design of its own), the header (its starting design),
+    the footer (neither: it starts from nothing), the hero (its own) and the
+    FAQ (its starting design)."""
     return [
-        {"part": "layout", "fields": [], "current": copy.deepcopy(current)},
+        {"part": "layout", "fields": [], "current": {"html": "<div></div>", "css": "", "js": None}},
         {
             "part": "header",
             "fields": copy.deepcopy(HEADER_FIELDS),
             "enhancers": ["header", "announcement"],
-            "current": copy.deepcopy(current),
+            "start": HEADER_START,
         },
-        {"part": "footer", "fields": copy.deepcopy(FOOTER_FIELDS), "current": copy.deepcopy(current)},
+        {"part": "footer", "fields": copy.deepcopy(FOOTER_FIELDS)},
         hero_part(),
+        faq_part(),
     ]
 
 
@@ -175,10 +215,13 @@ def payload(**overrides: Any) -> dict[str, Any]:
         "task": "design",
         "request_id": "9b8a7c6d-1111-4222-8333-444455556666",
         "organization_id": "org-1",
+        "scope": "site",
         "ask": "Redo our header: logo on the left, the menu in the middle.",
         "rules": rules(),
         "examples": examples(),
+        "can_add_sections": True,
         "parts": site_parts(),
+        "starting": [starting(HEADER_START), starting(FAQ_START)],
         "pages": pages(),
         "theme": {"--mw-brand": "#1d4ed8", "--mw-text": "#111827"},
         "media": [
@@ -201,13 +244,39 @@ def _refused(body: dict[str, Any], needle: str) -> None:
     assert needle in str(exc.value), str(exc.value)
 
 
+MEDIA_ID = "a1b2c3d4-0000-4000-8000-00000000000a"
+
+
+def new_draft(key: str, *, page: str = HOME, after: str | None = HERO_ID, **overrides: Any) -> dict[str, Any]:
+    """A new Custom code section, as an answer (and a waiting draft) holds one."""
+    draft: dict[str, Any] = {
+        "part": "section",
+        "new_section": {"key": key, "page_id": page, "after": after, "name": key.title()},
+        "html": '<div><p data-mw-field="title" data-mw-kind="text"></p></div>',
+        "css": "",
+        "description": f"The {key} section.",
+    }
+    draft.update(overrides)
+    return draft
+
+
 class TestTheRequest:
     def test_a_whole_site_request_with_every_worked_example_parses(self) -> None:
         req = request()
-        assert [p.part for p in req.parts] == ["layout", "header", "footer", "section"]
+        assert req.scope == "site" and req.can_add_sections is True
+        assert [p.part for p in req.parts] == ["layout", "header", "footer", "section", "section"]
         assert [e.name for e in req.examples] == sorted(EXAMPLE_TARGETS)
         assert req.parts[3].fields[3].fields[0].key == "text"
         assert req.theme["--mw-brand"] == "#1d4ed8"
+        assert req.timeout_seconds is None
+
+    def test_a_part_is_a_summary_that_carries_a_design_only_when_it_has_its_own(self) -> None:
+        layout, header, footer, hero, faq = request().parts
+        assert layout.current is not None and layout.start is None
+        assert header.current is None and header.start == HEADER_START
+        assert footer.current is None and footer.start is None
+        assert hero.current is not None and hero.variant == "Split left"
+        assert faq.current is None and faq.start == FAQ_START
 
     @pytest.mark.parametrize(
         "kind", ["text", "longtext", "image", "video", "model", "link", "date", "icon", "group", "setting"]
@@ -231,9 +300,20 @@ class TestTheRequest:
             lambda b: b["parts"][3].update(extra=1),
             lambda b: b["parts"][3]["fields"][0].update(extra=1),
             lambda b: b["parts"][3]["current"].update(extra=1),
+            lambda b: b["starting"][0].update(extra=1),
             lambda b: b["examples"][0].update(extra=1),
             lambda b: b["pages"][0]["sections"][0].update(extra=1),
             lambda b: b["media"][0].update(extra=1),
+            lambda b: b.update(waiting=[dict(new_draft("story"), extra=1)]),
+            lambda b: b.update(waiting=[new_draft("story", new_section={**new_draft("story")["new_section"], "extra": 1})]),
+            lambda b: b.update(
+                waiting=[
+                    new_draft(
+                        "story",
+                        new_section={**new_draft("story")["new_section"], "content": {"photo": {"media": MEDIA_ID, "extra": 1}}},
+                    )
+                ]
+            ),
         ):
             body = payload()
             mutate(body)
@@ -242,12 +322,13 @@ class TestTheRequest:
     def test_a_section_part_needs_its_id_and_type_and_a_site_part_takes_neither(self) -> None:
         _refused(payload(parts=[hero_part(section_id=None)]), "section_id")
         _refused(payload(parts=[hero_part(template=None)]), "template")
-        header = {"part": "header", "section_id": HERO_ID, "fields": [], "current": {"html": "", "css": ""}}
+        header = {"part": "header", "section_id": HERO_ID, "fields": []}
         _refused(payload(parts=[header]), "section_id")
+        _refused(payload(parts=[{"part": "header", "variant": "Wide", "fields": []}]), "variant")
 
     def test_a_part_named_twice_is_refused(self) -> None:
         _refused(payload(parts=[hero_part(), hero_part()]), "more than once")
-        layout = {"part": "layout", "fields": [], "current": {"html": "<div></div>", "css": ""}}
+        layout = {"part": "layout", "fields": []}
         _refused(payload(parts=[layout, copy.deepcopy(layout)]), "more than once")
 
     def test_a_section_whose_id_is_header_is_not_the_header(self) -> None:
@@ -258,11 +339,6 @@ class TestTheRequest:
         assert [(p.part, p.section_id) for p in req.parts] == [("header", None), ("section", "header")]
         waiting = {"part": "header", "html": "<div></div>", "css": "", "description": "d"}
         _refused(payload(parts=[hero_part(section_id="header")], waiting=[waiting]), "not in scope")
-
-    def test_a_part_comes_with_its_current_design(self) -> None:
-        part = hero_part()
-        del part["current"]
-        _refused(payload(parts=[part]), "current")
 
     def test_an_example_for_a_section_names_its_type(self) -> None:
         broken = examples()
@@ -279,6 +355,49 @@ class TestTheRequest:
             "fields": [{"key": "b", "kind": "group", "fields": [{"key": "c", "kind": "group", "fields": [text("d")]}]}],
         }
         _refused(payload(parts=[hero_part(fields=[deep])]), "nested")
+
+    def test_the_scope_and_whether_sections_can_be_added_are_required(self) -> None:
+        for key in ("scope", "can_add_sections"):
+            body = payload()
+            del body[key]
+            _refused(body, key)
+        _refused(payload(scope="pages"), "scope")
+
+
+class TestStartingDesigns:
+    def test_a_part_refers_to_a_starting_design_sent_once(self) -> None:
+        twin = faq_part(section_id="7d1c2b3a-0000-4000-8000-000000000009")
+        req = request(parts=[faq_part(), twin])
+        assert [p.start for p in req.parts] == [FAQ_START, FAQ_START]
+        assert [s.key for s in req.starting] == [HEADER_START, FAQ_START]
+
+    def test_a_part_with_its_own_design_and_a_starting_one_is_refused(self) -> None:
+        _refused(payload(parts=[hero_part(start=FAQ_START)]), "its own design or a starting one")
+
+    def test_a_starting_design_that_is_not_sent_is_refused(self) -> None:
+        _refused(payload(parts=[faq_part(start="faq:missing")]), "starting design that is not sent")
+
+    def test_a_starting_design_sent_twice_is_refused(self) -> None:
+        _refused(payload(starting=[starting(FAQ_START), starting(FAQ_START)]), "more than once")
+
+    def test_an_empty_starting_list_parses_when_no_part_refers_to_one(self) -> None:
+        assert request(parts=[hero_part()], starting=[]).starting == []
+
+
+class TestTheScope:
+    def test_a_part_scope_request_is_one_part_and_no_page(self) -> None:
+        req = request(scope="part", parts=[hero_part()], pages=[])
+        assert (req.scope, len(req.parts), req.pages) == ("part", 1, [])
+        _refused(payload(scope="part", parts=[hero_part()]), "one part and no page")
+        _refused(payload(scope="part", parts=[hero_part(), faq_part()], pages=[]), "one part and no page")
+
+    def test_a_page_scope_request_is_one_page_and_its_own_sections(self) -> None:
+        home = pages()[:1]
+        req = request(scope="page", pages=home)
+        assert req.scope == "page" and [p.id for p in req.pages] == [HOME]
+        _refused(payload(scope="page"), "one page")
+        stray = hero_part(section_id="7d1c2b3a-0000-4000-8000-0000000000ee")
+        _refused(payload(scope="page", pages=home, parts=[stray]), "not on its page")
 
 
 class TestTheWaitingDraft:
@@ -303,21 +422,110 @@ class TestTheWaitingDraft:
         assert req.waiting[0].section_id == HERO_ID
         assert req.previous[0].rule == "written-link"
 
-    def test_a_waiting_new_section_on_a_known_page_parses(self) -> None:
-        new = {"page_id": ABOUT, "position": 0, "name": "Our story"}
-        req = request(waiting=[self._draft(section_id=None, new_section=new)])
-        assert req.waiting[0].new_section is not None
+    def test_a_waiting_new_section_is_known_by_its_key_and_placed_after_an_anchor(self) -> None:
+        first = new_draft("story", after=HERO_ID)
+        second = new_draft("team", after="new:story")
+        top = new_draft("intro", page=ABOUT, after=None)
+        req = request(waiting=[first, second, top])
+        news = [w.new_section for w in req.waiting]
+        assert [(n.key, n.after) for n in news if n is not None] == [
+            ("story", HERO_ID),
+            ("team", "new:story"),
+            ("intro", None),
+        ]
+        reason = {"part": "new:team", "file": "index.html", "line": 1, "rule": "written-link", "message": "m"}
+        assert request(waiting=[first, second], previous=[reason]).previous[0].part == "new:team"
+
+    def test_a_waiting_new_section_key_used_twice_is_refused(self) -> None:
+        _refused(payload(waiting=[new_draft("story"), new_draft("story", after=None)]), "key more than once")
+
+    @pytest.mark.parametrize("key", ["Story", "1story", "a" * 41, "new:story", ""])
+    def test_a_new_section_key_is_lowercase_words(self, key: str) -> None:
+        _refused(payload(waiting=[new_draft("story", new_section={**new_draft("story")["new_section"], "key": key})]), "key")
+
+    @pytest.mark.parametrize("after", ["new:", "new:Story", "story team", "x" * 65])
+    def test_an_anchor_is_a_section_id_or_a_new_sections_key(self, after: str) -> None:
+        _refused(payload(waiting=[new_draft("story", after=after)]), "after")
 
     def test_a_waiting_draft_of_a_part_not_in_scope_is_refused(self) -> None:
-        _refused(payload(waiting=[self._draft(section_id=FAQ_ID)]), "not in scope")
+        _refused(payload(parts=[hero_part()], waiting=[self._draft(section_id=FAQ_ID)]), "not in scope")
         _refused(payload(parts=[hero_part()], waiting=[self._draft(part="header", section_id=None)]), "not in scope")
-        new = {"page_id": "5a5a5a5a-0000-4000-8000-0000000000ff", "position": 0, "name": "X"}
-        _refused(payload(waiting=[self._draft(section_id=None, new_section=new)]), "not in scope")
+        _refused(payload(waiting=[new_draft("story", page="5a5a5a5a-0000-4000-8000-0000000000ff")]), "not in scope")
 
     def test_a_section_draft_names_its_section_or_a_new_one_never_both(self) -> None:
-        new = {"page_id": ABOUT, "position": 0, "name": "Our story"}
+        new = {"key": "story", "page_id": ABOUT, "after": None, "name": "Our story"}
         _refused(payload(waiting=[self._draft(new_section=new)]), "exactly one")
         _refused(payload(waiting=[self._draft(section_id=None)]), "exactly one")
+
+
+class TestANewSectionsContent:
+    def _with(self, content: Any) -> dict[str, Any]:
+        draft = new_draft("story")
+        draft["new_section"]["content"] = content
+        return payload(waiting=[draft])
+
+    def test_text_media_and_a_list_of_entries_parse(self) -> None:
+        content = {
+            "title": "Our story",
+            "photo": {"media": MEDIA_ID},
+            "events": [{"year": "1998", "photo": {"media": MEDIA_ID}}, {"year": "2004"}],
+        }
+        req = DesignRequest.model_validate(self._with(content))
+        held = req.waiting[0].new_section
+        assert held is not None and held.content["title"] == "Our story"
+        assert DesignPartDraft.model_validate(req.waiting[0].model_dump()).new_section == held
+
+    def test_content_defaults_to_none_given(self) -> None:
+        held = request(waiting=[new_draft("story")]).waiting[0].new_section
+        assert held is not None and held.content == {}
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            pytest.param({"bad key": "x"}, id="key"),
+            pytest.param({"title": "a" * 4001}, id="text-chars"),
+            pytest.param({"title": 7}, id="number"),
+            pytest.param({"photo": {"media": "not an id!"}}, id="media-id"),
+            pytest.param({"events": [{"inner": [{"x": "y"}]}]}, id="list-in-a-list"),
+            pytest.param({"events": [{"year": "1"}] * 51}, id="entries"),
+            pytest.param({f"f{i}": "x" for i in range(61)}, id="values"),
+            pytest.param({f"f{i}": "é" * 2000 for i in range(17)}, id="bytes"),
+        ],
+    )
+    def test_content_out_of_shape_or_over_a_bound_is_refused(self, content: Any) -> None:
+        with pytest.raises(ValidationError):
+            DesignRequest.model_validate(self._with(content))
+
+    def test_content_exactly_at_its_byte_cap_parses_and_one_byte_more_is_refused(self) -> None:
+        def size(content: dict[str, Any]) -> int:
+            return len(json.dumps(content, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+
+        content: dict[str, Any] = {f"k{i:02d}": "a" * 4000 for i in range(16)}
+        content["last"] = ""
+        content["last"] = "a" * (MAX_DESIGN_CONTENT_BYTES - size(content))
+        assert size(content) == MAX_DESIGN_CONTENT_BYTES
+        assert DesignRequest.model_validate(self._with(content))
+        content["last"] += "a"
+        with pytest.raises(ValidationError):
+            DesignRequest.model_validate(self._with(content))
+
+    def test_a_part_that_is_not_new_takes_no_content(self) -> None:
+        # Content belongs to a new section, so there is nowhere else to put it.
+        draft = self._draft_with_content()
+        _refused(payload(waiting=[draft]), "Extra inputs are not permitted")
+
+    @staticmethod
+    def _draft_with_content() -> dict[str, Any]:
+        return {"part": "section", "section_id": HERO_ID, "html": "", "css": "", "description": "d", "content": {}}
+
+
+class TestTheTimeout:
+    def test_the_gateways_timeout_parses_within_its_bounds(self) -> None:
+        assert request(timeout_seconds=480).timeout_seconds == 480
+        assert request(timeout_seconds=60).timeout_seconds == 60
+        assert request(timeout_seconds=900).timeout_seconds == 900
+        _refused(payload(timeout_seconds=59), "timeout_seconds")
+        _refused(payload(timeout_seconds=901), "timeout_seconds")
 
 
 #: Every cap the request holds, with a body over it and the words its refusal
@@ -343,6 +551,27 @@ def _over_caps() -> list[Any]:
         out[0][file] = "a" * (limit + 1)
         return out
 
+    def own_designs_over_bytes() -> list[dict[str, Any]]:
+        # Each design under every file cap; together one byte over.
+        each = MAX_DESIGN_HTML_BYTES + MAX_DESIGN_CSS_BYTES + MAX_DESIGN_JS_BYTES
+        count, rest = divmod(MAX_DESIGN_OWN_BYTES + 1, each)
+        parts = []
+        for i in range(count + 1):
+            files = {"html": "a" * MAX_DESIGN_HTML_BYTES, "css": "a" * MAX_DESIGN_CSS_BYTES, "js": "a" * MAX_DESIGN_JS_BYTES}
+            if i == count:
+                files = {"html": "a" * rest, "css": "", "js": None}
+            parts.append(hero_part(section_id=f"s-{i}", current=files))
+        return parts
+
+    def starting_over_bytes() -> list[dict[str, Any]]:
+        each = MAX_DESIGN_HTML_BYTES + MAX_DESIGN_CSS_BYTES + MAX_DESIGN_JS_BYTES
+        count, rest = divmod(MAX_DESIGN_STARTING_BYTES + 1, each)
+        out = [
+            {"key": f"k{i}", "html": "a" * MAX_DESIGN_HTML_BYTES, "css": "a" * MAX_DESIGN_CSS_BYTES, "js": "a" * MAX_DESIGN_JS_BYTES}
+            for i in range(count)
+        ]
+        return out + [{"key": "last", "html": "a" * rest, "css": "", "js": None}]
+
     reason = {"part": HERO_ID, "file": "index.html", "line": 1, "rule": "written-link", "message": "m"}
     return [
         pytest.param({"ask": "a" * (MAX_DESIGN_ASK_CHARS + 1)}, id="ask"),
@@ -357,12 +586,20 @@ def _over_caps() -> list[Any]:
         pytest.param({"examples": big_example("css", MAX_DESIGN_CSS_BYTES)}, id="example-css"),
         pytest.param({"examples": big_example("js", MAX_DESIGN_JS_BYTES)}, id="example-js"),
         pytest.param(
-            {"parts": [hero_part(section_id=f"s-{i}") for i in range(MAX_DESIGN_PARTS + 1)]}, id="parts-count"
+            {"parts": [faq_part(section_id=f"s-{i}") for i in range(MAX_DESIGN_PARTS + 1)]}, id="parts-count"
         ),
         pytest.param({"parts": big_part("html", MAX_DESIGN_HTML_BYTES)}, id="part-html"),
         pytest.param({"parts": multibyte_part()}, id="part-html-bytes"),
         pytest.param({"parts": big_part("css", MAX_DESIGN_CSS_BYTES)}, id="part-css"),
         pytest.param({"parts": big_part("js", MAX_DESIGN_JS_BYTES)}, id="part-js"),
+        pytest.param({"parts": own_designs_over_bytes()}, id="own-designs-bytes"),
+        pytest.param(
+            {"starting": [starting(f"k{i}") for i in range(MAX_DESIGN_STARTING + 1)], "parts": one_part},
+            id="starting-count",
+        ),
+        pytest.param({"starting": starting_over_bytes(), "parts": one_part}, id="starting-bytes"),
+        pytest.param({"starting": [dict(starting(FAQ_START), html="a" * (MAX_DESIGN_HTML_BYTES + 1))]}, id="starting-html"),
+        pytest.param({"starting": [starting("Bad key")], "parts": one_part}, id="starting-key"),
         pytest.param({"parts": [hero_part(fields=[text(f"f{i}") for i in range(61)])]}, id="fields-count"),
         pytest.param(
             {
@@ -378,10 +615,12 @@ def _over_caps() -> list[Any]:
             id="fields-total",
         ),
         pytest.param({"parts": [hero_part(name="n" * 201)]}, id="part-name"),
+        pytest.param({"parts": [hero_part(variant="v" * 101)]}, id="part-variant"),
         pytest.param({"parts": one_part, "previous": [reason] * (MAX_DESIGN_REASONS + 1)}, id="reasons-count"),
         pytest.param({"previous": [dict(reason, message="m" * 1001)]}, id="reason-message"),
         pytest.param(
-            {"pages": [dict(pages()[1], id=f"p-{i}") for i in range(101)] + pages()[:1]}, id="pages-count"
+            {"pages": [dict(pages()[1], id=f"p-{i}") for i in range(MAX_DESIGN_PAGES + 1)] + pages()[:1]},
+            id="pages-count",
         ),
         pytest.param({"media": [{"id": f"m-{i}", "kind": "image"} for i in range(41)]}, id="media-count"),
         pytest.param({"media": [{"id": "m-1", "kind": "image", "alt": "a" * 1001}]}, id="media-alt"),
@@ -391,6 +630,9 @@ def _over_caps() -> list[Any]:
             {"waiting": [{"part": "layout", "html": "a" * (MAX_DESIGN_HTML_BYTES + 1), "css": "", "description": "d"}]},
             id="waiting-html",
         ),
+        pytest.param(
+            {"waiting": [new_draft(f"n{i}", after=None) for i in range(MAX_DESIGN_WAITING + 1)]}, id="waiting-count"
+        ),
     ]
 
 
@@ -399,6 +641,17 @@ class TestEveryBoundIsARefusal:
     def test_over_the_cap_is_refused(self, overrides: dict[str, Any]) -> None:
         with pytest.raises(ValidationError):
             DesignRequest.model_validate(payload(**overrides))
+
+    def test_the_caps_are_these(self) -> None:
+        # The numbers the gateway mirrors (design-4): stated here so a change
+        # to one is a change to the contract, not a quiet drift.
+        assert (MAX_DESIGN_PARTS, MAX_DESIGN_DRAFT_PARTS, MAX_DESIGN_PAGES, MAX_DESIGN_WAITING) == (400, 6, 100, 40)
+        assert (MAX_DESIGN_OWN_BYTES, MAX_DESIGN_STARTING, MAX_DESIGN_STARTING_BYTES) == (8 << 20, 120, 4 << 20)
+        assert MAX_DESIGN_CONTENT_BYTES == 64 << 10
+
+    def test_exactly_four_hundred_parts_parse(self) -> None:
+        parts = [faq_part(section_id=f"s-{i}") for i in range(MAX_DESIGN_PARTS)]
+        assert len(request(parts=parts).parts) == MAX_DESIGN_PARTS
 
     @staticmethod
     def _fields(total: int) -> list[dict[str, Any]]:
@@ -427,5 +680,14 @@ class TestEveryBoundIsARefusal:
             examples=ex[:MAX_DESIGN_EXAMPLES],
             rules="a" * MAX_DESIGN_RULES_BYTES,
             ask="a" * MAX_DESIGN_ASK_CHARS,
+            starting=[],
         )
         assert req.parts[0].current is not None
+
+    def test_own_designs_exactly_at_their_byte_cap_parse(self) -> None:
+        each = MAX_DESIGN_HTML_BYTES + MAX_DESIGN_CSS_BYTES + MAX_DESIGN_JS_BYTES
+        count = MAX_DESIGN_OWN_BYTES // each
+        files = {"html": "a" * MAX_DESIGN_HTML_BYTES, "css": "a" * MAX_DESIGN_CSS_BYTES, "js": "a" * MAX_DESIGN_JS_BYTES}
+        parts = [hero_part(section_id=f"s-{i}", current=dict(files)) for i in range(count)]
+        assert count * each == MAX_DESIGN_OWN_BYTES
+        assert len(request(parts=parts, starting=[]).parts) == count

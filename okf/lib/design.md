@@ -1,7 +1,7 @@
 ---
 type: Service Module
 title: Design
-description: The seventh task on POST /invocations. The designs one plain-words ask for a Meriwether site needs (layout, header, footer, a section, a new Custom code section), drafted against the design rules and worked examples the gateway sends, with the ask and every site value as one nonce-tagged data block, checked here for shape and scope only, every design rule left to the gateway's check.
+description: The seventh task on POST /invocations. The designs one plain-words ask for a Meriwether site needs (layout, header, footer, a section, a new Custom code section), at most six parts per draft, planned in one call and drafted in parallel, against the design rules and worked examples the gateway sends, with the ask and every site value as nonce-tagged data, checked here for shape and scope only, every design rule left to the gateway's check.
 resource: app/howto_generation/design.py
 tags: [meriwether-sites, design, prompt-injection, shape-checks, streaming]
 timestamp: 2026-12-12
@@ -14,15 +14,15 @@ half of design drafting (Phase MS-4, `design-drafting`). The gateway
 (`design-drafted-on-request`) sends the request, runs its design check on every
 part that comes back, redrafts the failing parts once with the check's reasons,
 and keeps the draft for review. The pattern is the
-[review reply](/lib/review-reply.md)'s (compose, one emit-tool call, shape
-checks, audit), except that the call is streamed like an
-[article](/lib/generation-pipeline.md)'s.
+[review reply](/lib/review-reply.md)'s (compose, an emit-tool call, shape
+checks, audit), run as one plan call and then up to six part calls at once,
+each streamed like an [article](/lib/generation-pipeline.md)'s.
 
 ## The wire contract
 
 This runtime owns it; the gateway mirrors `tests/fixtures/design.*.json` (see
-`tests/fixtures/README.md`). Every object refuses an unknown key and every bound
-is a refusal, never a cut.
+`tests/fixtures/README.md`). Contract **design-4**. Every object refuses an
+unknown key and every bound is a refusal, never a cut.
 
 Request:
 
@@ -30,107 +30,161 @@ Request:
 |---|---|
 | `task` | `"design"` |
 | `request_id`, `organization_id` | Ids (letters, digits and `-`, up to 64) |
+| `scope` | `part` (exactly one part, no page), `page` (exactly one page; every section part on it), `site` |
 | `ask` | The super user's words, 1–4,000 characters |
 | `rules` | The design rules file, up to 64 KB of UTF-8 |
 | `examples` | At most twelve worked examples: `name`, `part`, `template` (a section's type), `about` (up to 32 KB), `html`, `css`, `js` |
-| `parts` | At most forty parts in scope: `part` (`layout`, `header`, `footer`, `section`), a section's `section_id` and `template`, `name`, `fields` (at most 60 a level, 500 in all, a list inside a list at most), `enhancers` (a section's are its variant's), `records`, and `current`, **required**: its design now, or the template's generated one |
-| `pages` | At most 100 pages, each with its sections in order, for placing a new section |
+| `can_add_sections` | Required. False when the site's template set has no Custom code |
+| `parts` | At most **400** parts in scope, each a **summary**: `part` (`layout`, `header`, `footer`, `section`), a section's `section_id`, `template` and `variant` (up to 100 characters), `name`, `fields` (at most 60 a level, 500 in all, a list inside a list at most), `enhancers` (a section's are its variant's), `records`; then **either** `current`, its own design, **or** `start`, the key of the starting design it begins from, or neither (it starts from nothing). All `current` designs together at most **8 MiB** of UTF-8 |
+| `starting` | At most **120** starting designs, **once per (template, variant)**: `key` (`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`), `html`, `css`, `js`; all together at most **4 MiB**. Every `start` a part names must be here; a key twice is refused |
+| `pages` | At most 100 pages, each with at most 60 sections in order, for placing a new section |
 | `theme` | At most 300 `--mw-` custom properties and their values |
 | `media` | At most forty picked media files: `id`, `kind`, `alt`, `name` |
-| `previous` | At most 200 check reasons for the last draft: `part`, `file`, `line`, `rule`, `message`. A part is `layout`, `header`, `footer` or a section id; a new section of the waiting draft is `new:<its index in waiting>` |
-| `waiting` | The draft being redrafted or revised, in the answer's part shape; every part in scope |
+| `previous` | At most 200 check reasons for the last draft: `part`, `file`, `line`, `rule`, `message`. A part is `layout`, `header`, `footer`, a section id, or `new:<key>` for a new section of the waiting draft |
+| `waiting` | At most 40 parts: the draft being redrafted or revised, in the answer's part shape; each one in scope, a waiting new section on a page in scope, its key once |
 
 Design files are capped in UTF-8 bytes at the gateway's limits: `html` and
 `css` 64 KB, `js` 128 KB. A part in scope is known by `(part, section_id)`,
 so a section whose id is `header` is never the header. Nothing in scope (no
 part and no page) is refused.
 
-**The whole prompt is capped too.** Every piece above is bounded, but together
-they can outgrow the model's context, so a request whose composed prompt is
-over 600,000 characters answers `INVALID_REQUEST` before the model is called.
+Response: `{task, parts, notes, audit, usage}`. At most **6** parts, each
+`{part, section_id, new_section, html, css, js, description}`: a part in scope
+by its `section_id`, or a new Custom code section by `new_section`
+`{key, page_id, after, name, content}`:
 
-Response: `{task, parts, notes, audit, usage}`. Each part is
-`{part, section_id, new_section, html, css, js, description}`: a part in scope by
-its `section_id`, or a new Custom code section by `new_section`
-`{page_id, position, name}` (position 0 is first). `notes` is at most twenty
-lines of model text, each at most 1,000 characters, cut rather than refused.
-`parts` is empty only for a **decline**, an ask the rules make impossible (new
-pages, forms, outside services), with why in `notes`. `audit` is
-`{model_id, prompt_version, build_version, organization_id}`, `prompt_version`
-`design-3`.
+- `key` names it in the draft (`^[a-z][a-z0-9-]{0,39}$`); the check's reasons
+  and the audit call it `new:<key>`.
+- `after` is where it goes: a section of its own page by id, another new
+  section of the same page in the draft (the answer's or the waiting draft's)
+  as `new:<key>`, or null to go first. New sections asked for together stay
+  together by anchoring to each other.
+- `content` is its initial field values by field key (D7): text (up to 4,000
+  characters), `{"media": id}` for a file in `media`, or a list's entries
+  (at most 50, each its fields' text or media). At most 60 keys, 64 KiB as
+  compact JSON. Only a new section carries content.
 
-**New sections go page by page** (design-3), and the contract states both
-halves: an answer holding any new section for a page holds every new section
-that page should end with (the waiting ones kept, changed or not, and any
-added; a waiting one left out is dropped), and a page the answer holds none
-for keeps its waiting new sections. The gateway lays a revision's answer over
-the waiting draft that way, page by page.
+The gateway lays an answer over the waiting draft **by key**: a part in scope
+by `(part, section_id)`, a new section by its `key`. A waiting part the answer
+does not hold stays as it is.
 
-## The prompt
+`notes` is at most twenty lines of model text, each at most 1,000 characters,
+cut rather than refused; when the ask needs more than one draft its first line
+is the runtime's own, `This draft changes 6 parts; ask again for the rest.`
+`parts` is empty only for a **decline** (new pages, forms, outside services,
+a new section where none can go), with why in `notes`. `audit` is
+`{model_id, prompt_version, build_version, organization_id, calls}`,
+`prompt_version` `design-4`; `calls` lists every model call in order,
+`{call: "plan" | "part", part: null | <label>, usage}`. `usage` is every call's
+usage summed.
 
-`design_prompt.py`. The cached half is the task's instructions, then the rules
-and the worked examples **exactly as the request carries them**: Meriwether's
-own files, so instructions, and byte-stable for every request under the same
-rules. The instructions, pinned by sha256 under `PROMPT_VERSION`, say: draft
-only the parts in scope; a new section is Custom code, placed on a sent page; a
-predefined section marks only its type's fields, every required one, and keeps
-its records slot and marks every enhancer its variant mounts (one left out is
-refused), and never marks a setting as a field (it may read one with
-`data-mw-setting` where the rules allow); a field keeps its kind; colours and type from
-the theme; picked media only by its id; decline what the rules make impossible;
-when revising, change only what the ask says, fix every reason, and give a
-page's new sections whole or not at all. The gateway
+## The flow: plan, then parts in parallel
+
+One request, two stages (D2):
+
+1. **The plan**, one call (`emit_design_plan`). It sees every part as a
+   summary (`has_design` true or false, never a design), the pages, theme,
+   media, previous reasons and the waiting draft without its files. It
+   chooses **at most 6** parts, existing or new, writes a shared `direction`
+   and a `brief` per part, sets `needs_more` when the ask needs more, and may
+   add notes. No part and a note is a decline, answered with no part call.
+2. **One call per chosen part** (`emit_design`), all at once on a thread
+   pool. Each gets the direction, its brief, the part, the design it starts
+   from (`from`: `waiting`, `own`, `starting` or `none`), the theme, media,
+   and only the previous reasons naming it. A new section is
+   `{"part": "section", "template": "custom_code", "new_section": …}`.
+
+**The draft is whole or nothing.** The first part to fail stops the others
+(each call is told to stop and closes its stream), and the answer is that
+part's failure with every call's usage so far.
+
+**The prompt is capped per call.** A plan prompt over 600,000 characters
+answers `INVALID_REQUEST` before any call; a part prompt over it answers
+`INVALID_REQUEST` after the plan, carrying the plan's usage.
+
+## New sections where none can go (D8)
+
+When `can_add_sections` is false, an ask that **plainly** asks for new sections
+(`add a … section`, `new sections`, `an extra section`; not `add space between
+sections`) answers `NEW_SECTIONS_UNAVAILABLE` with no model call and no
+`usage`. An ask the pattern misses reaches the plan, which is told the site
+takes no new section; a plan that still chooses one answers
+`NEW_SECTIONS_UNAVAILABLE` with the plan's usage. The gateway shows
+"This site's template doesn't support new sections yet."
+
+## The prompts
+
+`design_prompt.py`. Each call's cached half is its task's instructions
+(`PLAN_SYSTEM` or `PART_SYSTEM`, pinned by sha256 under `PROMPT_VERSION`), then
+the rules and the worked examples **exactly as the request carries them**:
+Meriwether's own files, so instructions, and byte-stable for every request
+under the same rules. Every part call of a draft shares one cached half.
+
+The part instructions say: a predefined section marks only its type's fields,
+every required one, keeps its records slot and marks every enhancer its
+variant mounts (one left out is refused), and never marks a setting as a field
+(it may read one with `data-mw-setting` where the rules allow); a field keeps
+its kind; colours and type from the theme; picked media only by its id; when
+revising, change only what the brief says and fix every reason. The gateway
 runs the check; the model cannot run tools or a preview.
 
-**It writes no copy.** Content stays in fields. In a Custom code design, a text
-field outside a list that is not `data-mw-required` carries
-`data-mw-placeholder`, a hint the site builder shows while the field is empty
-(the ask's words for it, or what belongs there; never content); a required one
-takes none and starts empty for its owner to write.
+**A design writes no copy.** Content stays in fields. In a Custom code design,
+a text field outside a list that is not `data-mw-required` carries
+`data-mw-placeholder`; a required one takes none. **A new section's starting
+content** is the one place the model writes text: its own words from the ask,
+media only from `media`, never an invented fact, name, number, price or claim.
 
-The volatile half names the data's nonce. The user turn carries the ask, the
-parts, pages, theme, media, previous reasons and waiting draft as one JSON
-object between `<data-NONCE>` tags, `<` and `>` escaped
-(`plain_text.escaped_json`). 🔴 **The ask is a super user's words and reaches
-the model only as data**, like every name, title and alt text the site holds.
+The volatile half names the data's nonce, fresh per call. The user turn carries
+everything else as one JSON object between `<data-NONCE>` tags, `<` and `>`
+escaped (`plain_text.escaped_json`). 🔴 **The ask is a super user's words and
+reaches every call only as data**, like every name, title and alt text the
+site holds; so do the plan's direction and briefs, which are written from it.
 
 ## Shape and scope checks
 
-Not cut off at the token budget (`max_tokens` is `MODEL_OUTPUT_INVALID
-(truncated)`: a cut-off whole-site draft can parse as a smaller one); the tool
-called; parts, or a decline; each part allowlisted to its keys, within the
-byte caps, with a description; each one in scope or a new section on a sent
-page at a place it has; none twice. A failure is `MODEL_OUTPUT_INVALID (<check>)`
-carrying the usage spent. Ids, counts, part kinds, check names and token counts
-are logged, never text. 🔴 **Every design rule is the gateway's check.**
+The plan: not cut off at the token budget (`truncated`), the tool called,
+parts or a decline (`no_parts`), at most 6 (`too_many_parts`), a direction
+(`no_direction`), each part one target with a brief (`invalid_part`), in scope
+(`unknown_part`), not twice (`part_repeated`), a new section on a page in
+scope (`unknown_page`), its anchor on its page or in the draft and not itself
+(`unknown_anchor`), and no loop of anchors (`anchor_cycle`). A direction is cut
+to 4,000 characters and a brief to 2,000.
 
-## The model call
+Each part: not cut off, the tool called, allowlisted to its keys, within the
+byte caps, with a description (`invalid_part`), and content naming only media
+in `media` (`unknown_media`). A failure is `MODEL_OUTPUT_INVALID (<check>)`
+naming the plan or the part, carrying the usage spent. Ids, counts, part
+kinds, check names and token counts are logged, never text. 🔴 **Every design
+rule is the gateway's check.**
 
-`BedrockChatModel.draft_design`, on the shared `_stream_tool_call`: streamed,
-because a whole-site draft runs to the full `HOWTO_GENERATION_MAX_TOKENS`
-(32,000) and the SDK refuses a non-streaming call that could run past ten
-minutes; the cached half as the first system block; unforced, then one forced
-retry. A billed call that ends with no answer raises `ModelCallFailed` carrying
+## The model calls
+
+`BedrockChatModel.plan_design` and `draft_design_part`, on the shared
+`_stream_tool_call`: streamed, because each call may run to the full
+`HOWTO_GENERATION_MAX_TOKENS` (32,000) and the SDK refuses a non-streaming
+call that could run past ten minutes; the cached half as the first system
+block; unforced, then one forced retry. Each call carries a `CallControl`:
+its `spent` usage is updated from every streamed event, and when its `stop` is
+set the call closes its stream and raises `ModelCallStopped` carrying what it
+spent. A billed call that ends with no answer raises `ModelCallFailed` carrying
 the usage, answered `GENERATION_FAILED` with it.
 
 ## The stub
 
-`stub_design`, served under `HOWTO_GENERATION_USE_STUB_MODEL`: the worked
-example whose title and ask share at least two words with the ask, re-keyed to
-the part in scope it designs (a Custom code example as a new section last on
-the first page when none is in scope), files as sent. Otherwise a minimal
-design per part: the layout's slots, the header's menu, the footer's forms slot
-and required fields, every field of a section with its records slot and
-enhancers (a date field as a `<time>`, an icon as a `<span>`), or a new Custom
-code section; the header's menu sits inside its required `header` enhancer.
-A page it adds a new section to gets the waiting draft's new sections there
-back first, as they are, so it keeps the page-by-page rule.
-Every stub draft passed the gateway's check when run by hand (2026-12-12, with
-the rules at sha256 `7910b323…` and per-variant enhancers: all 79 drafts, built
-from the parts the gateway's own `wirePart` sends for every template of set
-2.3.0 in every variant, the header, the footer and the layout, plus a new Custom
-code section, one declaring a date, and a revision adding to a page that held a
-waiting new section; each checked for its own variant). **It never copies the ask into a design.**
+`stub_design_plan` and `stub_design_part`, served under
+`HOWTO_GENERATION_USE_STUB_MODEL`, deterministic. The plan: the worked example
+whose title and ask share at least two words with the ask, re-keyed to the
+part in scope it designs (a Custom code example as a new section keyed by the
+example's name, last on the first page, when none is in scope and the site
+can take one); otherwise the first 6 parts in scope (`needs_more` past 6);
+otherwise a new section `new-section`; otherwise a decline. A part: the
+example's files as sent, or a minimal design (the layout's slots, the header's
+menu inside its `header` enhancer, the footer's forms slot and required
+fields, every field of a section with its records slot and enhancers, a date
+field as a `<time>`, an icon as a `<span>`), and a new section's stub content.
+Every stub design-3 draft passed the gateway's check when run by hand
+(2026-12-12, rules at sha256 `7910b323…`, all 79 drafts of set 2.3.0); the
+design-4 stub draws the same designs. **It never copies the ask into a design.**
 
 ⚠️ **`INVALID_REQUEST` can echo input.** As for every task, the server's
 validation message quotes pydantic's detail, about fifty characters of the

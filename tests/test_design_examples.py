@@ -16,6 +16,7 @@ import json
 import re
 import subprocess
 import sys
+import threading
 from collections.abc import Iterator
 from html.parser import HTMLParser
 from pathlib import Path
@@ -27,15 +28,24 @@ import pytest
 from app.config import Settings
 from app.howto_generation import design, design_prompt
 from app.howto_generation import model as model_module
-from app.howto_generation.contracts import DesignResponse, ErrorResponse
-from app.howto_generation.model import FakeChatModel, ModelCallFailed, stub_design
+from app.howto_generation.contracts import DesignPartDraft, DesignResponse, ErrorResponse
+from app.howto_generation.design_prompt import PlannedPart
+from app.howto_generation.model import (
+    CallControl,
+    FakeChatModel,
+    ModelCallFailed,
+    ModelCallStopped,
+    stub_design_part,
+    stub_design_plan,
+)
 from tests.test_design_contract import (
-    ABOUT,
     EXAMPLE_TARGETS,
+    FAQ_ID,
     HERO_ID,
     HOME,
     example,
     hero_part,
+    new_draft,
     pages,
     request,
     site_parts,
@@ -56,6 +66,10 @@ def drafted(**overrides: Any) -> DesignResponse:
     result = design.handle(request(**overrides), model=FakeChatModel(), settings=SETTINGS)
     assert isinstance(result, DesignResponse), result
     return result
+
+
+def labelled(result: DesignResponse) -> dict[str, DesignPartDraft]:
+    return {p.label: p for p in result.parts}
 
 
 class _Fields(HTMLParser):
@@ -114,14 +128,30 @@ class TestEachWorkedExampleFromItsOwnAsk:
         if template == "hero_split":
             assert got.section_id == HERO_ID
         if template == "custom_code":
-            # No Custom code section in scope: a new one, last on the first page.
+            # No Custom code section in scope: a new one, keyed by the
+            # example's name, after the last section of the first page.
             assert got.new_section is not None
-            assert (got.new_section.page_id, got.new_section.position) == (HOME, 2)
+            assert (got.new_section.key, got.new_section.page_id, got.new_section.after) == (name, HOME, FAQ_ID)
 
     def test_a_custom_code_example_restyles_a_custom_code_section_in_scope(self) -> None:
         custom = hero_part(section_id=CUSTOM_ID, template="custom_code", fields=[], name="Story")
         result = drafted(ask=asked("history-timeline"), parts=[custom])
         assert (result.parts[0].section_id, result.parts[0].new_section) == (CUSTOM_ID, None)
+
+    def test_a_custom_code_example_is_not_added_where_the_site_takes_no_new_section(self) -> None:
+        # The example's own ask says "Add a section": refused before any call (D8).
+        refused = design.handle(
+            request(ask=asked("history-timeline"), parts=[hero_part()], can_add_sections=False),
+            model=FakeChatModel(),
+            settings=SETTINGS,
+        )
+        assert isinstance(refused, ErrorResponse) and refused.error_code == "NEW_SECTIONS_UNAVAILABLE"
+        # Asked without saying so, the stub restyles what is in scope instead.
+        ask = "Our history as a timeline, year by year, with photos"
+        assert design.asks_for_new_sections(ask) is False
+        result = drafted(ask=ask, parts=[hero_part()], can_add_sections=False)
+        assert [p.label for p in result.parts] == [HERO_ID]
+        assert result.parts[0].html != example("history-timeline")["html"]
 
     def test_an_example_whose_part_is_not_in_scope_is_not_drafted(self) -> None:
         # The header example's ask, but only the hero is in scope: the hero
@@ -135,6 +165,7 @@ class TestEachWorkedExampleFromItsOwnAsk:
         assert a.parts == b.parts
         assert a.notes == ["This is a stub design, written without a model."]
         assert a.audit.model_id == "stub"
+        assert [(c.call, c.part) for c in a.audit.calls] == [("plan", None), ("part", HERO_ID)]
 
 
 # --- an unmatched ask ---------------------------------------------------------------
@@ -144,22 +175,21 @@ class TestAnUnmatchedAsk:
     ASK = "Make it calmer."
 
     def test_every_part_in_scope_gets_a_minimal_design_marking_what_it_must(self) -> None:
-        result = drafted(ask=self.ASK)
-        by_part = {p.part: p for p in result.parts}
-        assert list(by_part) == ["layout", "header", "footer", "section"]
-        layout = by_part["layout"].html
+        by = labelled(drafted(ask=self.ASK))
+        assert list(by) == ["layout", "header", "footer", HERO_ID, FAQ_ID]
+        layout = by["layout"].html
         for slot in ("header", "sections", "footer"):
             assert layout.count(f'data-mw-slot="{slot}"') == 1
-        header = by_part["header"].html
+        header = by["header"].html
         assert 'data-mw-menu="main"' in header
         # The header's own enhancer is required; the announcement only when the bar is shown.
         assert 'data-mw-enhance="header"' in header and 'data-mw-enhance="announcement"' not in header
         assert {f["key"] for f in fields_of(header)} == {"label", "link"}
-        footer = by_part["footer"].html
+        footer = by["footer"].html
         assert 'data-mw-slot="forms"' in footer
         assert 'data-mw-group="links"' in footer
         assert {f["key"] for f in fields_of(footer)} == {"label", "link"}
-        hero = fields_of(by_part["section"].html)
+        hero = fields_of(by[HERO_ID].html)
         # Every field of a predefined section, never its setting (variant).
         assert {f["key"]: f["attrs"]["data-mw-kind"] for f in hero} == {
             "eyebrow": "text",
@@ -172,7 +202,14 @@ class TestAnUnmatchedAsk:
             "secondaryLabel": "text",
             "image": "image",
         }
-        assert 'data-mw-group="bullets"' in by_part["section"].html
+        assert 'data-mw-group="bullets"' in by[HERO_ID].html
+        assert 'data-mw-enhance="accordion"' in by[FAQ_ID].html
+
+    def test_more_parts_in_scope_than_one_draft_changes_drafts_six_and_says_so(self) -> None:
+        sections = [hero_part(section_id=f"7d1c2b3a-0000-4000-8000-00000000020{i}") for i in range(8)]
+        result = drafted(ask=self.ASK, parts=sections)
+        assert len(result.parts) == 6
+        assert result.notes[0] == design.MORE_NOTE
 
     def test_a_date_and_an_icon_are_marked_with_their_own_kinds(self) -> None:
         fields = [
@@ -204,11 +241,16 @@ class TestAnUnmatchedAsk:
         title = fields_of(html)[0]["attrs"]
         assert "data-mw-required" in title and "data-mw-placeholder" not in title
 
-    def test_nothing_in_scope_adds_a_minimal_custom_code_section(self) -> None:
+    def test_nothing_in_scope_adds_a_minimal_custom_code_section_with_the_stubs_content(self) -> None:
         result = drafted(ask=self.ASK, parts=[])
         new = result.parts[0].new_section
-        assert new is not None and (new.page_id, new.position) == (HOME, 2)
+        assert new is not None and (new.key, new.page_id, new.after) == ("new-section", HOME, FAQ_ID)
         assert [f["key"] for f in fields_of(result.parts[0].html)] == ["heading", "body"]
+        assert new.content == {"heading": "A heading from the stub.", "body": "Text from the stub."}
+
+    def test_nothing_in_scope_on_a_site_that_takes_no_new_section_is_a_decline(self) -> None:
+        result = drafted(ask=self.ASK, parts=[], can_add_sections=False)
+        assert result.parts == [] and len(result.notes) == 1
 
     def test_a_tenant_label_is_escaped_into_its_attribute(self) -> None:
         fields = [{"key": "title", "kind": "text", "label": '"><script>x</script>'}]
@@ -233,6 +275,8 @@ class TestQaOnTheStub:
         assert optional and all("data-mw-placeholder" in f["attrs"] for f in optional)
         assert all("data-mw-placeholder" not in f["attrs"] for f in top if "data-mw-required" in f["attrs"])
         assert "calmer" not in markup and "history with photos" not in markup
+        new = result.parts[0].new_section
+        assert new is not None and "calmer" not in json.dumps(new.content)
 
     def test_draft_marks_every_field_for_a_predefined_hero(self) -> None:
         result = drafted(ask="a hero with the photo full-bleed and the headline over it", parts=[hero_part()])
@@ -241,7 +285,7 @@ class TestQaOnTheStub:
 
 
 class TestRevising:
-    def test_the_waiting_draft_reaches_the_model(self) -> None:
+    def test_the_waiting_draft_reaches_its_part_call(self) -> None:
         waiting = {
             "part": "section",
             "section_id": HERO_ID,
@@ -251,36 +295,15 @@ class TestRevising:
         }
         model = FakeChatModel()
         design.handle(request(waiting=[waiting], ask="Bigger headline"), model=model, settings=SETTINGS)
-        prompt = model.design_calls[0]
-        inside = prompt.user.split(f"<data-{prompt.nonce}>")[1].split(f"</data-{prompt.nonce}>")[0]
-        assert json.loads(inside)["waiting"][0]["html"] == "<div>WAITING-SENTINEL</div>"
+        (prompt,) = [p for p in model.design_part_calls if p.target is not None and p.target.label == HERO_ID]
+        data = json.loads(prompt.user.split(f"<data-{prompt.nonce}>")[1].split(f"</data-{prompt.nonce}>")[0])
+        assert (data["from"], data["current"]["html"]) == ("waiting", "<div>WAITING-SENTINEL</div>")
 
-    @staticmethod
-    def _new(page: str, position: int, name: str) -> dict[str, Any]:
-        return {
-            "part": "section",
-            "new_section": {"page_id": page, "position": position, "name": name},
-            "html": '<div><p data-mw-field="title" data-mw-kind="text"></p></div>',
-            "css": "",
-            "description": f"The waiting {name}.",
-        }
-
-    @pytest.mark.parametrize("ask", [asked("history-timeline"), "Make it calmer."])
-    def test_an_answer_with_a_new_section_on_a_page_holds_every_waiting_one_there(self, ask: str) -> None:
-        # The contract: a page the answer adds to keeps only what the answer
-        # holds, so the stub hands back the waiting new sections on it; the
-        # about page, which it adds nothing to, keeps its own at the gateway.
-        waiting = [self._new(HOME, 1, "Our history"), self._new(ABOUT, 0, "Our values"), self._new(HOME, 2, "Our team")]
-        result = drafted(ask=ask, parts=[], waiting=waiting)
-        on = [(p.new_section.page_id, p.new_section.name) for p in result.parts if p.new_section is not None]
-        assert on[:2] == [(HOME, "Our history"), (HOME, "Our team")]
-        assert len(on) == 3 and on[2][0] == HOME and on[2][1] not in ("Our history", "Our team")
-        assert result.parts[0].html == waiting[0]["html"]
-
-    def test_an_answer_with_no_new_section_leaves_every_waiting_one_out(self) -> None:
-        waiting = [self._new(HOME, 1, "Our history")]
-        result = drafted(ask="Make it calmer.", parts=[hero_part()], waiting=waiting)
-        assert [p.new_section for p in result.parts] == [None]
+    def test_waiting_new_sections_are_known_by_key_and_not_sent_back_unchanged(self) -> None:
+        # design-4: the gateway lays an answer over the waiting draft by key,
+        # so a waiting new section the answer does not hold stays as it is.
+        result = drafted(ask="Make it calmer.", parts=[], waiting=[new_draft("story")])
+        assert [p.label for p in result.parts] == ["new:new-section"]
 
 
 # --- the Bedrock path, with a fake client ---------------------------------------------
@@ -303,18 +326,48 @@ def _prose() -> SimpleNamespace:
     return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text="PROSE-SENTINEL")], usage=_usage())
 
 
-def _bedrock_with(responses: list[Any]) -> tuple[model_module.BedrockChatModel, list[dict[str, Any]]]:
+class _Stream:
+    """A streamed answer: events whose snapshots spend 4 then 7 input tokens,
+    then the final message. `closed` says whether the stream was closed."""
+
+    def __init__(self, answer: Any, on_event: Any = None) -> None:
+        self._answer, self._on_event = answer, on_event
+        self.current_message_snapshot: Any = None
+        self.closed = False
+
+    def __iter__(self) -> Iterator[Any]:
+        for spent in (_usage(4, 1), self._answer.usage):
+            self.current_message_snapshot = SimpleNamespace(usage=spent)
+            if self._on_event is not None:
+                self._on_event()
+            yield object()
+
+    def get_final_message(self) -> Any:
+        return self._answer
+
+
+def _bedrock_with(
+    responses: list[Any], on_event: Any = None
+) -> tuple[model_module.BedrockChatModel, list[dict[str, Any]], list[_Stream]]:
     """A `BedrockChatModel` whose client only streams: no SDK, no network."""
     calls: list[dict[str, Any]] = []
+    streams: list[_Stream] = []
     queue = list(responses)
+    lock = threading.Lock()
 
     @contextlib.contextmanager
     def stream(**kwargs: Any) -> Iterator[Any]:
-        calls.append(kwargs)
-        answer = queue.pop(0)
+        with lock:
+            calls.append(kwargs)
+            answer = queue.pop(0)
         if isinstance(answer, Exception):
             raise answer
-        yield SimpleNamespace(get_final_message=lambda: answer)
+        opened = _Stream(answer, on_event)
+        streams.append(opened)
+        try:
+            yield opened
+        finally:
+            opened.closed = True
 
     def create(**kwargs: Any) -> Any:
         raise AssertionError("a design is streamed")
@@ -325,68 +378,139 @@ def _bedrock_with(responses: list[Any]) -> tuple[model_module.BedrockChatModel, 
         _model_id="anthropic.claude-sonnet-5",
         _max_tokens=32000,
     )
-    return instance, calls
+    return instance, calls, streams
 
 
-GOOD = {"parts": [{"part": "section", "section_id": HERO_ID, "html": "<div></div>", "css": "", "description": "d"}]}
+PLAN = {"direction": "Calm.", "parts": [{"part": "section", "section_id": HERO_ID, "brief": "Bolder."}]}
+PART = {"html": "<div></div>", "css": "", "description": "d"}
+
+
+def _target() -> PlannedPart:
+    return PlannedPart(part="section", section_id=HERO_ID, brief="Bolder.")
+
+
+def _part_prompt() -> design_prompt.DesignPrompt:
+    req = request()
+    return design_prompt.compose_part(
+        req, _target(), direction="Calm.", stable=design_prompt.stable_half(req, design_prompt.PART_SYSTEM)
+    )
 
 
 class TestTheBedrockPath:
-    def test_one_streamed_unforced_call_with_the_rules_cached_and_the_data_in_the_user_turn(self) -> None:
-        bedrock, calls = _bedrock_with([_tool(GOOD)])
-        prompt = design_prompt.compose(request())
-        result = bedrock.draft_design(prompt=prompt)
-        assert (result.tool_called, result.parts) == (True, GOOD["parts"])
+    def test_the_plan_is_one_streamed_unforced_call_with_the_rules_cached_and_the_data_in_the_user_turn(self) -> None:
+        bedrock, calls, _ = _bedrock_with([_tool(PLAN)])
+        prompt = design_prompt.compose_plan(request())
+        control = CallControl()
+        result = bedrock.plan_design(prompt=prompt, control=control)
+        assert (result.tool_called, result.answer) == (True, PLAN)
         assert result.usage is not None and result.usage.output_tokens == 3
+        assert control.spent == result.usage
         (call,) = calls
-        assert call["max_tokens"] == 32000
-        assert "tool_choice" not in call
-        assert call["tools"] == [model_module._DESIGN_TOOL]
+        assert call["max_tokens"] == 32000 and "tool_choice" not in call and "timeout" not in call
+        assert call["tools"] == [model_module._DESIGN_PLAN_TOOL]
         assert call["system"][0] == {"type": "text", "text": prompt.stable, "cache_control": {"type": "ephemeral"}}
         assert call["system"][1] == {"type": "text", "text": prompt.volatile}
         assert call["messages"] == [{"role": "user", "content": prompt.user}]
 
+    def test_a_part_is_one_streamed_call_through_the_part_tool(self) -> None:
+        bedrock, calls, _ = _bedrock_with([_tool(PART)])
+        prompt = _part_prompt()
+        result = bedrock.draft_design_part(prompt=prompt, control=CallControl())
+        assert result.answer == PART
+        (call,) = calls
+        assert call["tools"] == [model_module._DESIGN_PART_TOOL] and call["max_tokens"] == 32000
+        assert call["system"][0]["text"] == prompt.stable and call["messages"][0]["content"] == prompt.user
+
+    def test_the_plan_tool_caps_its_parts_at_six(self) -> None:
+        assert model_module._DESIGN_PLAN_TOOL["input_schema"]["properties"]["parts"]["maxItems"] == 6
+
     def test_prose_then_a_tool_call_retries_once_forced_and_sums_the_usage(self) -> None:
-        bedrock, calls = _bedrock_with([_prose(), _tool(GOOD)])
-        result = bedrock.draft_design(prompt=design_prompt.compose(request()))
-        assert calls[1]["tool_choice"] == {"type": "tool", "name": "emit_designs"}
+        bedrock, calls, _ = _bedrock_with([_prose(), _tool(PLAN)])
+        control = CallControl()
+        result = bedrock.plan_design(prompt=design_prompt.compose_plan(request()), control=control)
+        assert calls[1]["tool_choice"] == {"type": "tool", "name": "emit_design_plan"}
         assert result.usage is not None and result.usage.input_tokens == 14
+        assert control.spent.input_tokens == 14
 
     def test_no_tool_call_twice_answers_generation_failed_with_both_calls_spent(self, caplog: pytest.LogCaptureFixture) -> None:
-        bedrock, _ = _bedrock_with([_prose(), _prose()])
+        bedrock, _, _ = _bedrock_with([_prose(), _prose()])
         result = design.handle(request(), model=bedrock, settings=SETTINGS)
         assert isinstance(result, ErrorResponse)
         assert result.error_code == "GENERATION_FAILED"
         assert result.usage is not None and result.usage.input_tokens == 14
         assert "PROSE-SENTINEL" not in caplog.text
 
-    def test_a_forced_retry_that_raises_carries_the_first_call_spent(self) -> None:
-        bedrock, _ = _bedrock_with([_prose(), RuntimeError("throttled")])
+    def test_a_forced_retry_that_raises_carries_what_was_spent(self) -> None:
+        bedrock, _, _ = _bedrock_with([_prose(), RuntimeError("throttled")])
         with pytest.raises(ModelCallFailed) as exc:
-            bedrock.draft_design(prompt=design_prompt.compose(request()))
+            bedrock.plan_design(prompt=design_prompt.compose_plan(request()), control=CallControl())
         assert exc.value.usage.input_tokens == 7
 
-    def test_a_first_call_that_raises_is_raised_as_it_is(self) -> None:
-        bedrock, _ = _bedrock_with([RuntimeError("throttled")])
+    def test_a_first_call_that_raises_is_raised_as_it_is_and_answered_with_what_was_measured(self) -> None:
+        bedrock, _, _ = _bedrock_with([RuntimeError("throttled")])
         with pytest.raises(RuntimeError, match="throttled"):
-            bedrock.draft_design(prompt=design_prompt.compose(request()))
+            bedrock.plan_design(prompt=design_prompt.compose_plan(request()), control=CallControl())
+        bedrock, _, _ = _bedrock_with([RuntimeError("throttled")])
+        result = design.handle(request(), model=bedrock, settings=SETTINGS)
+        assert isinstance(result, ErrorResponse) and result.error_code == "GENERATION_FAILED"
+        assert result.usage is not None and result.usage.input_tokens == 0
+
+    def test_a_plan_then_its_parts_end_to_end(self) -> None:
+        bedrock, calls, _ = _bedrock_with([_tool(PLAN), _tool(PART)])
+        result = design.handle(request(), model=bedrock, settings=SETTINGS)
+        assert isinstance(result, DesignResponse), result
+        assert [p.label for p in result.parts] == [HERO_ID]
+        assert [c["tools"][0]["name"] for c in calls] == ["emit_design_plan", "emit_design"]
+        assert result.usage.input_tokens == 14 and [c.call for c in result.audit.calls] == ["plan", "part"]
 
     def test_the_answer_goes_through_the_same_shape_and_scope_checks(self) -> None:
-        stray = copy.deepcopy(GOOD)
+        stray = copy.deepcopy(PLAN)
         stray["parts"][0]["section_id"] = "not-in-scope"
-        bedrock, _ = _bedrock_with([_tool(stray)])
+        bedrock, _, _ = _bedrock_with([_tool(stray)])
         result = design.handle(request(), model=bedrock, settings=SETTINGS)
         assert isinstance(result, ErrorResponse) and result.error_code == "MODEL_OUTPUT_INVALID"
         assert "(unknown_part)" in result.message
 
     def test_an_answer_cut_off_at_max_tokens_is_refused_as_truncated_with_its_usage(self) -> None:
-        cut = _tool(GOOD)
+        cut = _tool(PART)
         cut.stop_reason = "max_tokens"
-        bedrock, _ = _bedrock_with([cut])
+        bedrock, _, _ = _bedrock_with([_tool(PLAN), cut])
         result = design.handle(request(), model=bedrock, settings=SETTINGS)
         assert isinstance(result, ErrorResponse) and result.error_code == "MODEL_OUTPUT_INVALID"
         assert "(truncated)" in result.message
-        assert result.usage is not None and result.usage.output_tokens == 3
+        assert result.usage is not None and result.usage.output_tokens == 6
+
+
+class TestAStoppedCall:
+    def test_what_a_call_spends_is_kept_as_it_streams(self) -> None:
+        seen: list[int] = []
+        control = CallControl()
+        bedrock, _, _ = _bedrock_with([_tool(PART)], on_event=lambda: seen.append(control.spent.input_tokens))
+        bedrock.draft_design_part(prompt=_part_prompt(), control=control)
+        # Each event's snapshot is read after it arrives: 0 before the first.
+        assert seen == [0, 4] and control.spent.input_tokens == 7
+
+    def test_a_stop_mid_stream_closes_it_and_carries_what_was_spent(self) -> None:
+        control = CallControl()
+        bedrock, _, streams = _bedrock_with([_tool(PART)], on_event=control.stop.set)
+        with pytest.raises(ModelCallStopped) as exc:
+            bedrock.draft_design_part(prompt=_part_prompt(), control=control)
+        assert exc.value.usage.input_tokens == 4 and control.spent.input_tokens == 4
+        assert streams[0].closed
+
+    def test_a_call_told_to_stop_before_it_starts_sends_nothing(self) -> None:
+        control = CallControl()
+        control.stop.set()
+        bedrock, calls, _ = _bedrock_with([_tool(PART)])
+        with pytest.raises(ModelCallStopped):
+            bedrock.draft_design_part(prompt=_part_prompt(), control=control)
+        assert calls == []
+
+    def test_the_article_path_still_reads_the_final_message_whole(self) -> None:
+        # No control: the article and section copy read as before.
+        bedrock, _, streams = _bedrock_with([_tool({"title": "t", "sections": []})])
+        data, usage, _ = bedrock._stream_tool_call(stable="s", volatile="v", user_text="u", tool={"name": "x"}, label="article")
+        assert usage.input_tokens == 7 and streams[0].current_message_snapshot is None
 
 
 class TestNoNetwork:
@@ -407,5 +531,9 @@ class TestNoNetwork:
         assert result.stdout.strip() == "False"
 
     def test_the_stub_needs_nothing(self) -> None:
-        prompt = design_prompt.compose(request(parts=site_parts(), pages=pages()))
-        assert stub_design(prompt).tool_called
+        req = request(parts=site_parts(), pages=pages())
+        plan = stub_design_plan(design_prompt.compose_plan(req))
+        assert plan.tool_called
+        stable = design_prompt.stable_half(req, design_prompt.PART_SYSTEM)
+        part = design_prompt.compose_part(req, _target(), direction="d", stable=stable)
+        assert stub_design_part(part).tool_called

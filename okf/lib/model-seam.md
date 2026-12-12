@@ -60,18 +60,21 @@ publishes something in a shape nobody chose.
 
 `generate` is the only abstract method; `draft_section_copy`,
 `draft_campaign_email`, `draft_talk_track`, `draft_customer_message`,
-`draft_review_reply` and `draft_design` raise `NotImplementedError` on the base,
+`draft_review_reply`, `plan_design` and `draft_design_part` raise `NotImplementedError` on the base,
 so a test double written for one task still constructs and answers any other
 with `GENERATION_FAILED`. `FakeChatModel` takes a scripted answer per task, or
-falls back to that task's deterministic stub (`stub_design` for
-[design](/lib/design.md)).
+falls back to that task's deterministic stub (`stub_design_plan` and
+`stub_design_part` for [design](/lib/design.md)).
 
 Two call paths. The short CRM tasks go through `_emit_tool_call`, not
 streamed (budgets of at most 2,000 tokens). The article, section copy and
-`draft_design` go through `_stream_tool_call`, **streamed**, because the SDK
+a design's calls go through `_stream_tool_call`, **streamed**, because the SDK
 refuses a non-streaming call whose `max_tokens` could run past ten minutes and
 32,000 does. `_stream_tool_call` returns the answering call's stop reason too;
 design refuses a `max_tokens` answer as truncated. A billed call that ends
 with no answer raises `ModelCallFailed` carrying the tokens spent, on both
 paths.
+A design call also carries a `CallControl`: the tokens it has spent so far,
+updated from each streamed event, and a stop that closes its stream and raises
+`ModelCallStopped` (a `ModelCallFailed`) with them.
 

@@ -63,8 +63,8 @@
   are the `design` contract, **owned here**: `{"request", "response"}` pairs,
   the requests built from those copies by `tests/test_design_contract.py`, the
   answers recorded from the real handler by
-  `scripts/record_design_stub_fixtures.py` (the stub's three, and the refusal
-  a scripted model drafting a part not in scope gets, with its usage, and
-  a scripted decline: no part, one note, its usage).
+  `scripts/record_design_stub_fixtures.py` (the stub's three, the refusal a
+  scripted plan choosing a part not in scope gets, with its usage, and a
+  scripted decline: no part, one note, its usage). Contract design-4.
   `tests/test_design_fixtures.py` runs the script's `--check`; re-record after
   any change to the stub, the handler, the response shape or the copies.

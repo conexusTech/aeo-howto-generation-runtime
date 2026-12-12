@@ -1322,20 +1322,25 @@ class ReviewReplyResponse(BaseModel):
 
 
 # ===========================================================================
-# task: "design" — Phase MS-4 `design-drafting`
+# task: "design" — Phase MS-4 `design-drafting`, contract design-4
 #
 # The designs one ask needs: the site layout, the header, the footer, a
 # predefined section restyled, or a new Custom code section, each as the three
-# files the gateway's design check reads. The gateway sends the design rules
-# and its worked examples with every request (this runtime keeps no copy), the
-# parts in scope with their fields and current designs, the site's pages, its
-# theme's properties, the media the person picked and the ask; when it redrafts
-# or revises, the check's reasons and the waiting draft too.
+# files the gateway's design check reads. The ask is at one of three scopes
+# (one part, one page with the layout, header and footer, the whole site), and
+# one draft changes at most `MAX_DESIGN_DRAFT_PARTS` parts, existing or new:
+# the runtime plans first (which parts, a shared direction, a brief each),
+# then drafts the chosen parts in parallel, inside one request (`design.py`).
+#
+# Every part in scope arrives as a SUMMARY: what it is, its fields, and
+# whether it has a design of its own. Only a part with its own design carries
+# it (`current`); the others name the starting design they begin from
+# (`start`), sent once per (template, variant) in `starting`.
 #
 # The ask, the site's names and titles and the media's alt text are tenant
-# text: shown to the model only inside one nonce-tagged data block
-# (`design_prompt`). The answer is shape-checked only (`design.py`); every
-# design rule is the gateway's check, run on whatever comes back.
+# text: shown to the model only inside a nonce-tagged data block
+# (`design_prompt`). The answer is shape-checked only; every design rule is
+# the gateway's check, run on whatever comes back.
 #
 # This runtime fixes the contract; the gateway mirrors
 # `tests/fixtures/design.*.json`. Every object refuses an unknown key, and
@@ -1351,8 +1356,19 @@ MAX_DESIGN_JS_BYTES = 128 * 1024
 MAX_DESIGN_RULES_BYTES = 64 * 1024
 MAX_DESIGN_ABOUT_BYTES = 32 * 1024
 MAX_DESIGN_EXAMPLES = 12
-#: Parts in scope, and parts in one draft.
-MAX_DESIGN_PARTS = 40
+#: Parts in scope, as summaries: a whole site of the size Meriwether builds
+#: (Bramblewood, the reference site, has 114) with room to grow.
+MAX_DESIGN_PARTS = 400
+#: Parts one draft changes, existing or new (D2).
+MAX_DESIGN_DRAFT_PARTS = 6
+#: The draft being revised or redrafted: what earlier answers built up.
+MAX_DESIGN_WAITING = 40
+#: Every part's own design (`current`) together, in UTF-8 bytes.
+MAX_DESIGN_OWN_BYTES = 8 * 1024 * 1024
+#: Starting designs: one per (template, variant) a part without a design of
+#: its own begins from, and all of them together in UTF-8 bytes.
+MAX_DESIGN_STARTING = 120
+MAX_DESIGN_STARTING_BYTES = 4 * 1024 * 1024
 MAX_DESIGN_ASK_CHARS = 4000
 MAX_DESIGN_REASONS = 200
 #: The gateway's `DESIGN_DESCRIPTION_MAX`.
@@ -1362,13 +1378,27 @@ MAX_DESIGN_FIELDS = 60
 #: any is built.
 MAX_DESIGN_PART_FIELDS = 500
 MAX_DESIGN_PAGES = 100
+MAX_DESIGN_PAGE_SECTIONS = 60
 MAX_DESIGN_MEDIA = 40
 MAX_DESIGN_THEME_PROPERTIES = 300
 MAX_DESIGN_NOTES = 20
 MAX_DESIGN_NOTE_CHARS = 1000
+#: A new Custom code section's initial content (D7): one text value, the
+#: entries of one list, the values of one level, and the whole of it as
+#: compact JSON in UTF-8 bytes.
+MAX_DESIGN_CONTENT_TEXT_CHARS = 4000
+MAX_DESIGN_CONTENT_ENTRIES = 50
+MAX_DESIGN_CONTENT_BYTES = 64 * 1024
+#: The gateway's timeout for one draft, in seconds (D4); the runtime stops
+#: its calls a margin inside it (`Settings`).
+MIN_DESIGN_TIMEOUT_SECONDS = 60
+MAX_DESIGN_TIMEOUT_SECONDS = 900
 
 #: Which part a design is for. A section is a predefined type or Custom code.
 DesignPartKind = Literal["layout", "header", "footer", "section"]
+#: What an ask covers (D1): one part; one page's sections with the layout,
+#: the header and the footer; the whole site.
+DesignScope = Literal["part", "page", "site"]
 #: A field as a design sees it: shown as a kind, a list (`group`), or a
 #: setting a design never shows (a variant). `date` and `icon` are a
 #: predefined section's date and icon fields; Custom code may declare a date.
@@ -1396,6 +1426,14 @@ _Name = Annotated[str, Field(min_length=1, max_length=200)]
 _TemplateKey = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
 #: A field's key, as the site stores it (`buttonLabel`, `primary_href`).
 _FieldKey = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,63}$")]
+#: A starting design's key, as the gateway names it (`hero_split:split-left`).
+_StartKey = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")]
+#: A new section's key in a draft: lowercase words joined by `-`.
+_NEW_KEY = r"[a-z][a-z0-9-]{0,39}"
+_NewKey = Annotated[str, Field(pattern=rf"^{_NEW_KEY}$")]
+#: Where a new section goes: after a section of its page by id, or after
+#: another new section of the draft as `new:<key>`.
+_Anchor = Annotated[str, Field(pattern=rf"^(new:{_NEW_KEY}|[0-9A-Za-z][0-9A-Za-z-]{{0,63}})$")]
 
 
 class DesignFiles(BaseModel):
@@ -1406,6 +1444,10 @@ class DesignFiles(BaseModel):
     html: _Html
     css: _Css
     js: _Js | None = None
+
+    def bytes(self) -> int:
+        """Every file together, in UTF-8 bytes."""
+        return sum(len(f.encode("utf-8")) for f in (self.html, self.css, self.js or ""))
 
 
 class DesignExample(DesignFiles):
@@ -1425,6 +1467,13 @@ class DesignExample(DesignFiles):
         if (self.part == "section") != (self.template is not None):
             raise ValueError("a section example names its template; another part names none")
         return self
+
+
+class DesignStart(DesignFiles):
+    """A template's starting design for one (template, variant), sent once
+    and named by the parts that begin from it."""
+
+    key: _StartKey
 
 
 class DesignField(BaseModel):
@@ -1466,14 +1515,17 @@ def _field_depth(fields: list[DesignField]) -> int:
 
 
 class DesignPart(BaseModel):
-    """One part in scope: what it is, its fields, and the design it has now
-    (the template's own design when it has none of its own)."""
+    """One part in scope, as a summary: what it is and its fields; its design
+    only when it has one of its own (`current`), else the starting design it
+    begins from (`start`), else neither (it starts from nothing)."""
 
     model_config = _INBOUND_STRICT
 
     part: DesignPartKind
     section_id: str | None = Field(default=None, pattern=_ID_PATTERN)
     template: _TemplateKey | None = None
+    #: The section's variant, as its template set names it.
+    variant: str | None = Field(default=None, min_length=1, max_length=100)
     #: The section's name in the site builder: tenant text.
     name: _Name | None = None
     fields: list[DesignField] = Field(default_factory=list, max_length=MAX_DESIGN_FIELDS)
@@ -1485,9 +1537,11 @@ class DesignPart(BaseModel):
     #: True when the section draws Meriwether records, so its design needs
     #: the records slot.
     records: bool = False
-    #: Required: the gateway sends the part's own design, or the template's
-    #: generated one when it has none.
-    current: DesignFiles
+    #: Its own design, sent only when it has one.
+    current: DesignFiles | None = None
+    #: The key of the starting design in `starting` it begins from, when it
+    #: has no design of its own.
+    start: _StartKey | None = None
 
     @field_validator("fields", mode="before")
     @classmethod
@@ -1501,10 +1555,12 @@ class DesignPart(BaseModel):
         if self.part == "section":
             if self.section_id is None or self.template is None:
                 raise ValueError("a section part needs its section_id and template")
-        elif self.section_id is not None or self.template is not None:
-            raise ValueError(f"the {self.part} part takes no section_id or template")
+        elif self.section_id is not None or self.template is not None or self.variant is not None:
+            raise ValueError(f"the {self.part} part takes no section_id, template or variant")
         if _field_depth(self.fields) > _MAX_FIELD_DEPTH:
             raise ValueError("fields are nested deeper than a list inside a list")
+        if self.current is not None and self.start is not None:
+            raise ValueError("a part carries its own design or a starting one, never both")
         return self
 
 
@@ -1525,7 +1581,7 @@ class DesignPage(BaseModel):
     id: str = Field(pattern=_ID_PATTERN)
     title: str = Field(max_length=300)
     path: str | None = Field(default=None, max_length=500)
-    sections: list[DesignPageSection] = Field(default_factory=list, max_length=60)
+    sections: list[DesignPageSection] = Field(default_factory=list, max_length=MAX_DESIGN_PAGE_SECTIONS)
 
 
 class DesignMedia(BaseModel):
@@ -1545,7 +1601,7 @@ class DesignCheckReason(BaseModel):
     model_config = _INBOUND_STRICT
 
     #: `layout`, `header`, `footer` or a section's id, as the check names it;
-    #: a new section of the waiting draft is `new:<its index in waiting>`.
+    #: a new section of the waiting draft is `new:<its key>`.
     part: str = Field(min_length=1, max_length=100)
     file: Literal["index.html", "style.css", "script.js"]
     line: int | None = Field(default=None, ge=1)
@@ -1553,15 +1609,60 @@ class DesignCheckReason(BaseModel):
     message: str = Field(max_length=1000)
 
 
-class NewDesignSection(BaseModel):
-    """Where a new Custom code section goes: its page, its 0-based place
-    among the page's sections, and its name in the site builder."""
+class DesignMediaRef(BaseModel):
+    """A media field's value: a file of the site's media library, by id."""
 
     model_config = _OUTBOUND
 
+    media: str = Field(pattern=_ID_PATTERN)
+
+
+_ContentText = Annotated[str, Field(max_length=MAX_DESIGN_CONTENT_TEXT_CHARS)]
+_ContentLeaf = _ContentText | DesignMediaRef
+#: One field's initial value: text, a media file, or a list's entries, each
+#: entry its fields' values (text or media; a list holds no list here).
+DesignContentValue = (
+    _ContentLeaf
+    | Annotated[
+        list[Annotated[dict[_FieldKey, _ContentLeaf], Field(max_length=MAX_DESIGN_FIELDS)]],
+        Field(max_length=MAX_DESIGN_CONTENT_ENTRIES),
+    ]
+)
+
+
+class NewDesignSection(BaseModel):
+    """A new Custom code section: its key in the draft, its page, the anchor
+    it goes after (null: first on the page), its name in the site builder,
+    and its initial content by field key (D7)."""
+
+    model_config = _OUTBOUND
+
+    key: _NewKey
     page_id: str = Field(pattern=_ID_PATTERN)
-    position: int = Field(ge=0, le=1000)
+    #: A section of its page by id, or another new section of the draft as
+    #: `new:<key>`; null puts it first on the page.
+    after: _Anchor | None = None
     name: _Name
+    content: dict[_FieldKey, DesignContentValue] = Field(default_factory=dict, max_length=MAX_DESIGN_FIELDS)
+
+    @model_validator(mode="after")
+    def _content_bounded(self) -> NewDesignSection:
+        packed = json.dumps(
+            self.model_dump(mode="json")["content"], ensure_ascii=False, separators=(",", ":")
+        )
+        if len(packed.encode("utf-8")) > MAX_DESIGN_CONTENT_BYTES:
+            raise ValueError(f"a new section's content is over {MAX_DESIGN_CONTENT_BYTES} bytes")
+        return self
+
+    def media_ids(self) -> set[str]:
+        """Every media id its content names."""
+        leaves: list[Any] = []
+        for value in self.content.values():
+            if isinstance(value, list):
+                leaves += [v for entry in value for v in entry.values()]
+            else:
+                leaves.append(value)
+        return {leaf.media for leaf in leaves if isinstance(leaf, DesignMediaRef)}
 
 
 class DesignPartDraft(BaseModel):
@@ -1589,6 +1690,10 @@ class DesignPartDraft(BaseModel):
             raise ValueError(f"the {self.part} draft takes no section_id or new_section")
         return self
 
+    @property
+    def label(self) -> str:
+        return part_label(self.part, self.section_id, self.new_section.key if self.new_section else None)
+
 
 def part_key(part: str, section_id: str | None) -> tuple[str, str | None]:
     """What a part in scope is known by: its kind and its section id, so a
@@ -1596,8 +1701,16 @@ def part_key(part: str, section_id: str | None) -> tuple[str, str | None]:
     return part, section_id
 
 
+def part_label(part: str, section_id: str | None, new_key: str | None = None) -> str:
+    """How the check's reasons, the audit and the logs name a part:
+    `layout`, `header`, `footer`, a section's id, or `new:<key>`."""
+    if new_key is not None:
+        return f"new:{new_key}"
+    return section_id if section_id is not None else part
+
+
 class DesignRequest(BaseModel):
-    """`task: "design"`. Strict at every level."""
+    """`task: "design"`, contract design-4. Strict at every level."""
 
     model_config = _INBOUND_STRICT
 
@@ -1605,14 +1718,20 @@ class DesignRequest(BaseModel):
     #: The gateway's draft id.
     request_id: str = Field(pattern=_ID_PATTERN)
     organization_id: str = Field(pattern=_ID_PATTERN)
+    scope: DesignScope
     #: The super user's words. Tenant text: data, never instructions.
     ask: str = Field(min_length=1, max_length=MAX_DESIGN_ASK_CHARS)
     rules: Annotated[
         str, Field(min_length=1, max_length=MAX_DESIGN_RULES_BYTES), _utf8_bytes_at_most(MAX_DESIGN_RULES_BYTES)
     ]
     examples: list[DesignExample] = Field(max_length=MAX_DESIGN_EXAMPLES)
-    #: Empty when the ask only adds a new section.
+    #: False when the site's template set has no Custom code (D8).
+    can_add_sections: bool
+    #: Every part in scope, as a summary. Empty when the ask only adds a new
+    #: section.
     parts: list[DesignPart] = Field(max_length=MAX_DESIGN_PARTS)
+    #: The starting designs the parts name, once each.
+    starting: list[DesignStart] = Field(default_factory=list, max_length=MAX_DESIGN_STARTING)
     pages: list[DesignPage] = Field(max_length=MAX_DESIGN_PAGES)
     #: The theme's custom properties and their values.
     theme: dict[
@@ -1622,7 +1741,10 @@ class DesignRequest(BaseModel):
     #: The check's reasons for refusing the last draft, when redrafting.
     previous: list[DesignCheckReason] = Field(default_factory=list, max_length=MAX_DESIGN_REASONS)
     #: The draft being redrafted or revised.
-    waiting: list[DesignPartDraft] = Field(default_factory=list, max_length=MAX_DESIGN_PARTS)
+    waiting: list[DesignPartDraft] = Field(default_factory=list, max_length=MAX_DESIGN_WAITING)
+    #: The gateway's own timeout for this draft (D4); the runtime's setting
+    #: when absent.
+    timeout_seconds: int | None = Field(default=None, ge=MIN_DESIGN_TIMEOUT_SECONDS, le=MAX_DESIGN_TIMEOUT_SECONDS)
 
     @model_validator(mode="after")
     def _scope_holds(self) -> DesignRequest:
@@ -1634,18 +1756,59 @@ class DesignRequest(BaseModel):
         names = [e.name for e in self.examples]
         if len(set(names)) != len(names):
             raise ValueError("a worked example is named more than once")
+        if self.scope == "part" and (len(self.parts) != 1 or self.pages):
+            raise ValueError("a part-scope request is one part and no page")
+        if self.scope == "page":
+            if len(self.pages) != 1:
+                raise ValueError("a page-scope request is one page")
+            on_page = {s.id for s in self.pages[0].sections}
+            if any(p.section_id not in on_page for p in self.parts if p.part == "section"):
+                raise ValueError("a section in a page-scope request is not on its page")
+        starts = [s.key for s in self.starting]
+        if len(set(starts)) != len(starts):
+            raise ValueError("a starting design is sent more than once")
+        if any(p.start is not None and p.start not in starts for p in self.parts):
+            raise ValueError("a part names a starting design that is not sent")
+        if sum(p.current.bytes() for p in self.parts if p.current is not None) > MAX_DESIGN_OWN_BYTES:
+            raise ValueError(f"the parts' own designs are over {MAX_DESIGN_OWN_BYTES} bytes together")
+        if sum(s.bytes() for s in self.starting) > MAX_DESIGN_STARTING_BYTES:
+            raise ValueError(f"the starting designs are over {MAX_DESIGN_STARTING_BYTES} bytes together")
         page_ids = {p.id for p in self.pages}
+        new_keys: list[str] = []
         for draft in self.waiting:
             if draft.new_section is not None:
+                new_keys.append(draft.new_section.key)
                 if draft.new_section.page_id not in page_ids:
                     raise ValueError("a waiting new section's page is not in scope")
             elif part_key(draft.part, draft.section_id) not in keys:
                 raise ValueError("a waiting draft's part is not in scope")
+        if len(set(new_keys)) != len(new_keys):
+            raise ValueError("the waiting draft names a new section key more than once")
         return self
 
 
-#: What produced the draft: the same four fields as a customer message's.
-DesignAudit = CustomerMessageAudit
+class DesignCall(BaseModel):
+    """One model call a draft made: the plan, or one part's."""
+
+    model_config = _OUTBOUND
+
+    call: Literal["plan", "part"]
+    #: The part a part call drafted, as `part_label` names it; null for the plan.
+    part: str | None = None
+    usage: TokenUsage
+
+
+class DesignAudit(BaseModel):
+    """What produced the draft: the four fields every task's audit has, and
+    every model call the draft made."""
+
+    model_config = _OUTBOUND
+
+    model_id: str
+    prompt_version: str
+    build_version: str | None = None
+    organization_id: str
+    calls: list[DesignCall] = Field(default_factory=list)
 
 
 class DesignResponse(BaseModel):
@@ -1654,14 +1817,16 @@ class DesignResponse(BaseModel):
     task: Literal["design"] = "design"
     #: Empty only for a decline: an ask the rules make impossible, with why
     #: in `notes`.
-    parts: list[DesignPartDraft] = Field(max_length=MAX_DESIGN_PARTS)
-    #: What the model wants the person to know (a part it could not change as
-    #: asked, say, or why it declined), one line each. Model text, shown to a
+    parts: list[DesignPartDraft] = Field(max_length=MAX_DESIGN_DRAFT_PARTS)
+    #: What the person should know (that the ask needs more than one draft, a
+    #: part it could not change as asked, or why it declined), one line each.
+    #: Model text but for the runtime's own over-the-cap line; shown to a
     #: super user only.
     notes: list[Annotated[str, Field(max_length=MAX_DESIGN_NOTE_CHARS)]] = Field(
         default_factory=list, max_length=MAX_DESIGN_NOTES
     )
     audit: DesignAudit
+    #: Every call's usage, summed.
     usage: TokenUsage = Field(default_factory=TokenUsage)
 
     @model_validator(mode="after")
