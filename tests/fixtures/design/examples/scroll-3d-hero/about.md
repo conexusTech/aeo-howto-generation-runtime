@@ -9,10 +9,10 @@ headline, a short line about it and a button to buy."
 
 The words on one side (the other below them on a phone), the product on a square stage. Until the
 model has loaded, and always when script does not run, the still image shows in its place. Once it
-has loaded, the model turns as the page scrolls the section up or down the screen, half a turn each
-way, and also turns slowly on its own, like a turntable; a **Pause turning** button on the stage,
-shown at the same moment, stops that. The turntable moves the view round the model, so the model
-faces the visitor only while nothing has turned it: before it loads, and with reduced motion.
+has loaded, the view turns round the model as the page scrolls the section up or down the screen,
+half a turn each way, and the model turns slowly on its own, like a turntable; a **Pause turning**
+button on the stage, shown at the same moment, stops that. The model faces the visitor only while
+nothing has turned it: before it loads, and with reduced motion.
 
 ## Rule by rule
 
@@ -22,15 +22,16 @@ faces the visitor only while nothing has turned it: before it loads, and with re
   a placeholder as its hint; the still image and the model are optional, and the stage takes no room with
   neither.
 - **The model.** `data-mw-kind="model"` on `<model-viewer>`, which Meriwether fills with the `.glb`
-  file's address and its alt text. The design writes only how it is shown: `camera-orbit` and
-  `orientation` facing front, no interaction prompt, the turntable's speed. The still is a separate
+  file's address and its alt text. The design writes only how it is shown: `camera-orbit`
+  facing front, no interaction prompt, the turntable's speed. The still is a separate
   image beside it, not inside it, because Meriwether fills the model's element whole.
 - **Links.** The button's address comes from its link field and its words from a text field inside
   it, since a Custom code link field holds only an address; the design writes no `href`, `src` or
   `poster`. A button without both its address and its words takes no room.
 - **The script.** Imports `@google/model-viewer` by name (the site serves it itself) and nothing
-  else; it reads the stage's position to turn the model and holds no address. It returns early if
-  the model has no file, so the still stays.
+  else; it reads the stage's position to turn the view, by `camera-orbit` and never by
+  `orientation` (model-viewer 4.4 throws on each change of `orientation` after load and stops
+  redrawing), and holds no address. It returns early if the model has no file, so the still stays.
 - **Reduced motion.** When `reducedMotion` is true the script starts nothing: the model stays as the
   HTML set it, still and facing front, with no turntable and no pause button.
 - **The pause control.** The turntable plays by itself for more than five seconds, so it has a

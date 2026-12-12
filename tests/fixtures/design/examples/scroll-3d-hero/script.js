@@ -1,9 +1,9 @@
 import '@google/model-viewer';
 
 /**
- * Once loaded, the product model turns as the page scrolls the section up or
- * down the screen, half a turn each way, and slowly on its own, like a
- * turntable: that plays for more than five seconds, so it has a pause button,
+ * Once loaded, the view turns round the product model as the page scrolls the
+ * section up or down the screen, half a turn each way, and the model turns
+ * slowly on its own, like a turntable: that plays for more than five seconds, so it has a pause button,
  * shown when the turntable starts. With reduced motion it stays still, facing
  * front, and nothing starts.
  */
@@ -32,7 +32,9 @@ function startTurning(root, stage, model) {
     const offset =
       (box.top + box.height / 2 - window.innerHeight / 2) / reach;
     if (Math.abs(offset) > 1) return;
-    model.setAttribute('orientation', `0deg 0deg ${Math.round(offset * -180)}deg`);
+    // The camera turns round the model, from the HTML's front view. Never `orientation`:
+    // model-viewer 4.4 throws on each change of it after load, and then stops redrawing.
+    model.setAttribute('camera-orbit', `${Math.round(offset * -180)}deg 75deg auto`);
   };
   window.addEventListener(
     'scroll',
