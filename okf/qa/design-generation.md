@@ -51,7 +51,7 @@ Ask for "a timeline of our history with photos".
 
 **Expect**
 
-- Every optional text field carries `data-mw-placeholder` and every required one starts empty (decided at review: a required Custom code field starts empty rather than as a placeholder); no field holds text the person did not give.
+- Every optional text field carries `data-mw-placeholder` and every required one starts empty; no field holds text the person did not give.
 
 ### Check: worked-examples-hold
 

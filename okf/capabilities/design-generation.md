@@ -32,7 +32,7 @@ stub off, plus one re-proof of the decline, cost $2.56 in all, each cost recorde
 #### Scenario: A draft writes no copy
 - GIVEN a description of a new Custom code section with a headline and no text from the person
 - WHEN Meriwether drafts it
-- THEN the headline field starts as a placeholder marked to replace
+- THEN the headline field starts empty, with no text the person did not give, and an optional field carries only a hint the site builder shows while it is empty
 
 **Checked by:** draft-writes-no-copy
 
