@@ -59,13 +59,18 @@
   (`rules/examples/`), for the tests only: the runtime keeps no copy, and the
   prompt always uses the rules and examples the request carries. Re-copy them
   when the gateway's change.
-- `design.{example-header,new-section,unmatched,model-output-invalid,decline,deadline}.json`
+- `design.{example-header,new-section,unmatched,model-output-invalid,decline,deadline,page-scope,more-than-six,anchors,initial-content,new-sections-unavailable}.json`
   are the `design` contract, **owned here**: `{"request", "response"}` pairs,
   the requests built from those copies by `tests/test_design_contract.py`, the
   answers recorded from the real handler by
   `scripts/record_design_stub_fixtures.py` (the stub's three, the refusal a
   scripted plan choosing a part not in scope gets, with its usage, and a
   scripted decline: no part, one note, its usage, and a draft stopped at its
-  deadline, `TIMED_OUT` with every call's usage). Contract design-4.
+  deadline, `TIMED_OUT` with every call's usage; one page in scope; eight
+  parts in scope, six drafted with the note that says so; two new sections
+  anchored to each other; a new section with its starting content; and an
+  ask for a new section where none can go, refused before any call). The
+  scripted plans and parts are hand-written, never a model's output.
+  Contract design-4.
   `tests/test_design_fixtures.py` runs the script's `--check`; re-record after
   any change to the stub, the handler, the response shape or the copies.

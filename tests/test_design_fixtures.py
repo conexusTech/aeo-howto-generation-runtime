@@ -20,7 +20,19 @@ from app.howto_generation.contracts import DesignRequest, DesignResponse
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
-NAMES = ("example-header", "new-section", "unmatched", "model-output-invalid", "decline", "deadline")
+NAMES = (
+    "example-header",
+    "new-section",
+    "unmatched",
+    "model-output-invalid",
+    "decline",
+    "deadline",
+    "page-scope",
+    "more-than-six",
+    "anchors",
+    "initial-content",
+    "new-sections-unavailable",
+)
 
 
 def _recorder() -> ModuleType:
@@ -56,7 +68,7 @@ def test_every_recorded_request_is_the_contract(name: str) -> None:
     assert DesignRequest.model_validate(recording["request"])
 
 
-@pytest.mark.parametrize("name", ["example-header", "new-section", "unmatched"])
+@pytest.mark.parametrize("name", ["example-header", "new-section", "unmatched", "page-scope", "more-than-six"])
 def test_each_stub_answer_is_the_contract_with_its_audit(name: str) -> None:
     recording = _load(name)
     response = DesignResponse.model_validate(recording["response"])
@@ -91,3 +103,48 @@ def test_the_deadline_failure_carries_every_calls_usage() -> None:
     assert response["error_code"] == "TIMED_OUT"
     # The plan's, the part that answered, and the part stopped mid-call.
     assert response["usage"]["input_tokens"] == 41200 + 9000 + 8000
+
+
+def _answer(name: str) -> tuple[dict[str, Any], DesignResponse]:
+    recording = _load(name)
+    return recording["request"], DesignResponse.model_validate(recording["response"])
+
+
+def test_a_page_scope_draft_covers_the_page_with_the_layout_header_and_footer() -> None:
+    request, response = _answer("page-scope")
+    assert request["scope"] == "page" and len(request["pages"]) == 1
+    on_page = [s["id"] for s in request["pages"][0]["sections"]]
+    assert [p.label for p in response.parts] == ["layout", "header", "footer", *on_page]
+    assert [c.call for c in response.audit.calls] == ["plan"] + ["part"] * len(response.parts)
+
+
+def test_more_than_six_candidates_draft_six_and_say_so() -> None:
+    request, response = _answer("more-than-six")
+    assert len(request["parts"]) > 6
+    assert len(response.parts) == 6
+    assert response.notes[0] == "This draft changes 6 parts; ask again for the rest."
+
+
+def test_new_sections_asked_for_together_are_anchored_to_each_other() -> None:
+    request, response = _answer("anchors")
+    news = [p.new_section for p in response.parts if p.new_section is not None]
+    hero = request["parts"][0]["section_id"]
+    assert [(n.key, n.after) for n in news] == [("story", hero), ("team", "new:story")]
+    assert {n.page_id for n in news} == {request["pages"][0]["id"]}
+
+
+def test_a_new_section_carries_its_initial_content() -> None:
+    request, response = _answer("initial-content")
+    (part,) = response.parts
+    assert part.new_section is not None
+    content = _load("initial-content")["response"]["parts"][0]["new_section"]["content"]
+    assert isinstance(content["heading"], str)
+    assert content["photo"] == {"media": request["media"][0]["id"]}
+    assert [set(entry) for entry in content["points"]] == [{"point"}] * 3
+
+
+def test_an_ask_for_new_sections_where_none_can_go_is_refused_before_any_call() -> None:
+    recording = _load("new-sections-unavailable")
+    assert recording["request"]["can_add_sections"] is False
+    assert set(recording["response"]) == {"error_code", "message"}
+    assert recording["response"]["error_code"] == "NEW_SECTIONS_UNAVAILABLE"
