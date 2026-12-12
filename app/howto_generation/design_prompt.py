@@ -140,11 +140,20 @@ When previous is present, choose every part its reasons name, and only
 those. A reason names a part as its part and section_id do, or a waiting new
 section as new: and its key.
 
+WHO READS YOUR NOTES.
+The site's owner reads every note you write, and a decline is only its notes.
+Write each one to that person, in plain words: what cannot be done and, when
+there is a way, what to use instead: the site's head code, which a super user
+sets (analytics and tags), an Embed section (outside content, such as a
+booking calendar) or a Form section (a form). Name no library or file, no rule
+and no markup or code: "the rules forbid it" tells an owner nothing. One or
+two short sentences each.
+
 OUTPUT.
 Call the {PLAN_TOOL_NAME} tool exactly once, with the direction and every part
 you chose (none when you decline). Use notes, one short line each, only for
-what you could not do as asked, and why. It is the only way the plan is
-delivered; prose outside it is discarded.
+what you could not do as asked, and why, as above. It is the only way the plan
+is delivered; prose outside it is discarded.
 """
 
 PART_SYSTEM = f"""\

@@ -129,9 +129,10 @@ def sentinel_request(**overrides: Any) -> Any:
 
 #: sha256 of `design_prompt.PLAN_SYSTEM` and `PART_SYSTEM`, by `PROMPT_VERSION`.
 SYSTEM_PINS = {
-    # Re-pinned, not bumped: design-4 has not been deployed (fix round 1).
+    # Re-pinned, not bumped: design-4 has not been deployed (fix round 1, and
+    # again for the plan's notes to the owner, proof fix 2).
     "design-4": (
-        "50a928d6af2cb9e9460ace5a6d9ca67fa738ad53d246cca1d81934620f0375cf",
+        "98c9b2718b25a65948f3b3fe79acff18c8b64c63c9d326cd8f8d107f3c28cee0",
         "4fc06389067ee4585411c1fd40802a3feb7aa2fcf94fa22377a73e1fee3af527",
     ),
 }
@@ -159,6 +160,24 @@ class TestThePrompts:
         assert SYSTEM_PINS.get(design_prompt.PROMPT_VERSION) == digests, (
             f"a design system text changed: bump PROMPT_VERSION and pin the new digests {digests}"
         )
+
+    def test_the_plan_asks_that_a_decline_and_every_note_be_plain_words_for_the_owner(self) -> None:
+        # Proof fix 2, F8: a decline reaches the owner as written, so the plan
+        # is told who reads it, what to say and what to leave out.
+        plan = " ".join(design_prompt.PLAN_SYSTEM.split())
+        for wanted in (
+            "The site's owner reads every note you write",
+            "a decline is only its notes",
+            "in plain words",
+            "what cannot be done and, when there is a way, what to use instead",
+            "the site's head code, which a super user sets",
+            "an Embed section",
+            "a Form section",
+            "Name no library or file, no rule and no markup or code",
+        ):
+            assert wanted in plan, wanted
+        # Only the plan writes notes: the part prompt is the same as it was.
+        assert "The site's owner reads" not in design_prompt.PART_SYSTEM
 
     def test_the_cached_half_is_the_rules_then_every_example_as_sent_and_the_task_comes_after(self) -> None:
         # S4: no call's task is in the cached half, so the plan and the parts

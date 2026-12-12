@@ -73,7 +73,7 @@ by its `section_id`, or a new Custom code section by `new_section`
   left with nothing goes, and so does a list left with no entry. Media
   stays. Each new section that lost a value gets a runtime note, `The new
   section "<name>" starts with <n> empty fields: a draft keeps only words
-  from the ask.`, after the needs-more line and before the plan's notes.
+  from the ask.`, ahead of the plan's notes.
   ⚠️ A known limit: words cut out of a negation are still the ask's words
   (`we ship free` out of `don't say we ship free`), so they are kept. The
   person reviews the draft before accepting it, which is where that is
@@ -94,7 +94,11 @@ its page's end, after its last section; it is never refused for that.
 `notes` is at most twenty lines of model text, each at most 1,000 characters,
 cut rather than refused. A draft cut to its six parts has **no note of its
 own** for it: `needs_more` alone says so (the portal reads it from there, so a
-note would be read twice), and `notes` holds only what the plan wrote.
+note would be read twice), and `notes` holds only what the plan wrote. The
+plan prompt asks that every note, a decline's reason above all, be written to
+the site's owner in plain words: what cannot be done and, when there is a way,
+what to use instead (the site's head code, an Embed section, a Form section),
+with no library, file, rule or markup named.
 `parts` is empty only for a **decline** (new pages, forms, outside services,
 a new section where none can go), with why in `notes`. `audit` is
 `{model_id, prompt_version, build_version, organization_id, calls}`,
