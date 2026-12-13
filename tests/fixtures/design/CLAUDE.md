@@ -154,13 +154,27 @@ The check refuses, naming the line:
   `image-set()`, `image()` or `src()`. Fonts come from the theme.
 - In the script: `import` of anything but the approved libraries; `fetch`, `XMLHttpRequest`,
   `WebSocket`, `EventSource`, `navigator.sendBeacon`, `document.cookie`, `eval`, `new Function`,
-  `Worker`, `importScripts`, `window.open`, writing to `location`, `setTimeout` or `setInterval` given
-  a string, and any string that is an address.
+  `Worker`, `importScripts`, `window.open`, writing to `location` or calling its `assign` or
+  `replace` (also through a name you set to it, as `const loc = window.location`, or a climb to the
+  page, as `document.body.parentNode.parentNode.location`), `setTimeout` or
+  `setInterval` given a string, and any string that is an address; setting `href`, `src`, `srcset`,
+  `action`, `formAction` or `poster` on anything, directly or with `Object.assign`; setting an address
+  attribute or an `on…` attribute with `setAttribute` or gsap's `attr`, or an attribute whose name is
+  worked out as it runs; making an element the HTML may not hold (`script`, `iframe`, `form`, `input`
+  and the rest of the list above) with `createElement`, or one whose name is worked out as it runs,
+  or using `createElement` other than by calling it (`.bind`, `.call`, `.apply`, a copy); writing HTML
+  as text (`innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `createContextualFragment`,
+  `DOMParser`'s `parseFromString`, `setHTML`, `setHTMLUnsafe`, `parseHTML`, `parseHTMLUnsafe`): build
+  elements with `createElement` and set their words with `textContent`, and to empty an element use
+  `replaceChildren()` or `textContent = ''`; `ownerDocument`, `getRootNode` and `opener` (write
+  `document`); and reading a property of `window`, `document` or `navigator` (or a name you set to one)
+  by a name worked out as it runs, as `window[name]` does. A name your script declares itself is its
+  own to index, even one named like the window's (`self`, `top`, `frames`).
 - More than its size limit.
 
-These rules keep honest code connected; they are not what makes a site safe. Only Meriwether's super
-users can put a design on a site, and the site's security policy blocks what a script could otherwise
-reach.
+These rules keep honest code connected; they are not what makes a site safe. A design's JS is trusted
+code that only Meriwether's super users can put on a site: the check catches mistakes and the obvious
+ways out, not a determined author.
 
 ## The script
 
