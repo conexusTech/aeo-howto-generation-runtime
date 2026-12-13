@@ -166,8 +166,8 @@ The check refuses, naming the line:
   as text (`innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `createContextualFragment`,
   `DOMParser`'s `parseFromString`, `setHTML`, `setHTMLUnsafe`, `parseHTML`, `parseHTMLUnsafe`): build
   elements with `createElement` and set their words with `textContent`, and to empty an element use
-  `replaceChildren()` or `textContent = ''`; `ownerDocument`, `getRootNode` and `opener` (write
-  `document`); and reading a property of `window`, `document` or `navigator` (or a name you set to one)
+  `replaceChildren()` or `textContent = ''`; `ownerDocument` and `getRootNode` (write
+  `document`); `opener`; and reading a property of `window`, `document` or `navigator` (or a name you set to one)
   by a name worked out as it runs, as `window[name]` does. A name your script declares itself is its
   own to index, even one named like the window's (`self`, `top`, `frames`).
 - More than its size limit.
