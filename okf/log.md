@@ -1,5 +1,11 @@
 # Log
 
+## 2026-12-13
+
+### Update
+
+`HOWTO_GENERATION_DESIGN_MAX_TOKENS` can no longer be raised past 64,000 (2026-12-13, MS-4 review finding 6): the gateway reserves drafting spend for 64,000 output tokens a call, so a higher setting would spend past the reservation. A setting may still lower it. The workspace check now refuses the gateway's reservation and this setting's default or ceiling disagreeing.
+
 ## 2026-12-12
 
 ### Update

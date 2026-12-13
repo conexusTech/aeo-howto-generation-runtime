@@ -775,7 +775,10 @@ class TestTheDeadline:
     def test_a_design_call_has_twice_the_articles_budget_within_the_models_limit(self) -> None:
         defaults = Settings()
         assert (defaults.HOWTO_GENERATION_DESIGN_MAX_TOKENS, defaults.HOWTO_GENERATION_MAX_TOKENS) == (64000, 32000)
-        for bad in (31999, 128001):
+        # 64000 is also the ceiling: the gateway reserves spend for 64000 a call
+        # (DESIGN_CALL_MAX_OUTPUT_TOKENS), so a setting above it would overspend
+        # the reservation. The workspace check keeps the two numbers equal.
+        for bad in (31999, 64001, 128000):
             with pytest.raises(ValueError):
                 Settings(HOWTO_GENERATION_DESIGN_MAX_TOKENS=bad)
 

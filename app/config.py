@@ -45,8 +45,11 @@ class Settings(BaseSettings):
     #: it only lets one that needs more room finish. Sonnet 5 allows 128000;
     #: at about 87 tokens a second, 64000 still ends inside the draft's
     #: deadline (`HOWTO_GENERATION_DESIGN_TIMEOUT_SECONDS`), which stays the
-    #: real limit. Streamed, as the article is.
-    HOWTO_GENERATION_DESIGN_MAX_TOKENS: int = Field(default=64000, ge=32000, le=128000)
+    #: real limit. Streamed, as the article is. 64000 is also the ceiling: the
+    #: gateway reserves spend for this much output a call
+    #: (`DESIGN_CALL_MAX_OUTPUT_TOKENS`), so a setting may lower it, never raise
+    #: it past what was reserved. The workspace check keeps the two equal.
+    HOWTO_GENERATION_DESIGN_MAX_TOKENS: int = Field(default=64000, ge=32000, le=64000)
 
     #: `task: "campaign_email"`'s own budget: one short email (150 words at
     #: most) plus low-effort thinking, which share this allowance.
