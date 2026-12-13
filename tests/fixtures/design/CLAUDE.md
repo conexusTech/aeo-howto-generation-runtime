@@ -154,11 +154,11 @@ The check refuses, naming the line:
   `image-set()`, `image()` or `src()`. Fonts come from the theme.
 - In the script: `import` of anything but the approved libraries; `fetch`, `XMLHttpRequest`,
   `WebSocket`, `EventSource`, `navigator.sendBeacon`, `document.cookie`, `eval`, `new Function`,
-  `Worker`, `importScripts`, `window.open`, writing to `location` or calling its `assign` or
+  `Worker`, `importScripts`, `window.open`, the Navigation API (`navigation`), writing to `location` or calling its `assign` or
   `replace` (also through a name you set to it, as `const loc = window.location`, or a climb to the
   page, as `document.body.parentNode.parentNode.location`), `setTimeout` or
   `setInterval` given a string, and any string that is an address; setting `href`, `src`, `srcset`,
-  `action`, `formAction` or `poster` on anything, directly or with `Object.assign`; setting an address
+  `action`, `formAction`, `poster`, `ping`, `hostname` or `protocol` on anything, directly or with `Object.assign`; setting an address
   attribute or an `on…` attribute with `setAttribute` or gsap's `attr`, or an attribute whose name is
   worked out as it runs; making an element the HTML may not hold (`script`, `iframe`, `form`, `input`
   and the rest of the list above) with `createElement`, or one whose name is worked out as it runs,
