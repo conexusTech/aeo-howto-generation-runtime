@@ -46,6 +46,6 @@ stub off, plus one re-proof of the decline, cost $2.56 in all, each cost recorde
 #### Scenario: A design that fails its shape check says so
 - GIVEN the model's answer for a part fails its shape check, with a value the model wrote in the failing field
 - WHEN the runtime refuses the draft
-- THEN the refusal names its cause (`invalid_part`, `truncated` or `no_tool_call`) as a field of its own, and the runtime's log names the failing field, never the model's text
+- THEN the refusal names its cause (the check's name, such as `invalid_part`, `truncated`, `no_tool_call` or a scope check like `unknown_part`) as a field of its own, and the runtime's log names the failing field, never the model's text
 
 **Checked by:** shape-failure-says-what-failed
