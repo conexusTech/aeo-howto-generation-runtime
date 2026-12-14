@@ -67,7 +67,7 @@ it should surface to an operator and a fault it should retry survives the trip.
 | `EMPTY_ARTICLE` | The model produced no usable sections. Retrying is the gateway's decision |
 | `BASELINE_REQUIRED` | A regeneration, or a section draft with `current_fields`, arrived without `generated_baseline` |
 | `INVALID_EDIT_POLICY` | `edit_policy` was neither `preserve` nor `discard` |
-| `MODEL_OUTPUT_INVALID` | `campaign_email`, `talk_track`, `customer_message`, `review_reply` and `design` only: the model's answer failed a shape check (an empty part, a subject on more than one line, an HTML tag, a control character, a review reply over 4,000 characters or 4,096 UTF-8 bytes), or the model never called the emit tool. The message names the check and never quotes the model. The answer also carries `usage`, the tokens the attempt spent (both calls when the forced retry ran) |
+| `MODEL_OUTPUT_INVALID` | `campaign_email`, `talk_track`, `customer_message`, `review_reply` and `design` only: the model's answer failed a shape check (an empty part, a subject on more than one line, an HTML tag, a control character, a review reply over 4,000 characters or 4,096 UTF-8 bytes), or the model never called the emit tool. The message names the check and never quotes the model. The answer also carries `usage`, the tokens the attempt spent (both calls when the forced retry ran). A `design`'s also carries `cause`, the check's name alone (`invalid_part`, `truncated`, `no_tool_call`, or a scope check such as `unknown_part`), for the gateway to branch on |
 | `NEW_SECTIONS_UNAVAILABLE` | `design` only: the ask needs a new section and `can_add_sections` is false. With no `usage` when the ask said so plainly and no model was called; with the plan's `usage` when the plan chose one |
 | `TIMED_OUT` | `design` only: the draft reached its deadline, a margin inside the gateway's timeout; every call was stopped. Always carries `usage`, every call's so far; a call stopped mid-answer has its output estimated from what it streamed, and `usage.estimated` is then true (a lower bound) |
 | `GENERATION_FAILED` | Anything unexpected. **The message is deliberately uninformative** — the gateway relays this body onward and a failure can carry fragments of tenant-authored context. The traceback stays in the runtime logs |
@@ -75,7 +75,7 @@ it should surface to an operator and a fault it should retry survives the trip.
 An error is `{error_code, message}`. `MODEL_OUTPUT_INVALID` adds a third key,
 `usage` (the same `TokenUsage` shape as a success's), and so does
 `GENERATION_FAILED` from `campaign_email`, `talk_track`, `customer_message`, `review_reply` or `design` when a
-billed call ended with no answer (the forced retry raised, or, for `design`, any of its calls failed: the usage is every call's so far); `NEW_SECTIONS_UNAVAILABLE` carries the plan's `usage` when the plan was called; every other error answer is those two keys
+billed call ended with no answer (the forced retry raised, or, for `design`, any of its calls failed: the usage is every call's so far); `NEW_SECTIONS_UNAVAILABLE` carries the plan's `usage` when the plan was called; a `design`'s `MODEL_OUTPUT_INVALID` adds `cause` too; every other error answer is those two keys
 and nothing else.
 
 A success carries `title`, `sections`, `slots`, `similarity`, `regeneration`

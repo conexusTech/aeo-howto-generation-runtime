@@ -66,3 +66,18 @@ Draft each worked example from its description alone.
 **Expect**
 
 - Every result passes the check, and every field of the part it changes is still connected.
+
+### Check: shape-failure-says-what-failed
+
+**Requirement:** A design that fails its shape check says so
+**Surface:** runtime task `design`; a refusal `MODEL_OUTPUT_INVALID` and the runtime's log line for it
+**Automated:** `tests/test_design.py::TestNothingTenantIsLogged::test_a_shape_failure_logs_the_failing_field_never_the_models_value`, `tests/test_design.py::TestNothingTenantIsLogged::test_a_content_key_is_logged_as_a_star`, `tests/test_design.py::TestNothingTenantIsLogged::test_a_failure_with_no_location_logs_none`, every refusal through `tests/test_design.py::_refusal` (the cause), and `tests/test_design_fixtures.py::test_the_refusal_carries_its_usage` (the recorded body)
+
+**Do**
+
+Draft with a plan whose part names a part kind the contract does not have, written as a recognisable string; then with a cut-off plan; then with a plan that never calls the emit tool.
+
+**Expect**
+
+- Each answer is `MODEL_OUTPUT_INVALID` with `cause` `invalid_part`, `truncated` and `no_tool_call` in turn.
+- The log line for the first ends `invalid_part at=part)`, and the recognisable string appears nowhere in the log; a content key the model wrote is logged as `*`.
