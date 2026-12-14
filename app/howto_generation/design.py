@@ -127,12 +127,15 @@ def asks_for_new_sections(ask: str) -> bool:
 
 
 class OutOfShape(Exception):
-    """An answer failed a shape or scope check: `check` names which."""
+    """An answer failed a shape or scope check: `check` names which, and
+    `where` the failing locations, when it has them (only our own field names
+    and positions)."""
 
-    def __init__(self, check: str, message: str) -> None:
+    def __init__(self, check: str, message: str, where: tuple[str, ...] = ()) -> None:
         super().__init__(message)
         self.check = check
         self.message = message
+        self.where = where
 
 
 class NewSectionsUnavailable(Exception):
@@ -177,7 +180,7 @@ def _invalid(what: str, exc: ValidationError) -> OutOfShape:
     where = sorted(
         {".".join(str(x) if isinstance(x, int) or x in _FIELD_NAMES else "*" for x in e["loc"]) for e in exc.errors()}
     )[:5]
-    return OutOfShape("invalid_part", f"{what} failed validation at {', '.join(where)}")
+    return OutOfShape("invalid_part", f"{what} failed validation at {', '.join(where)}", tuple(where))
 
 
 def _planned(raw: Any) -> Any:
@@ -433,7 +436,7 @@ class _Draft:
             total = total + control.spent
         return total
 
-    def refused(self, code: str, message: str, *, log: str) -> ErrorResponse:
+    def refused(self, code: str, message: str, *, log: str, cause: str | None = None) -> ErrorResponse:
         usage = self.usage()
         logger.warning(
             "design: %s (%s) request_id=%s organization_id=%s calls=%s input_tokens=%s output_tokens=%s estimated=%s",
@@ -446,7 +449,7 @@ class _Draft:
             usage.output_tokens,
             usage.estimated,
         )
-        return ErrorResponse(error_code=code, message=message, usage=usage)
+        return ErrorResponse(error_code=code, message=message, usage=usage, cause=cause)
 
     def timed_out(self, what: str) -> ErrorResponse:
         message = "the draft ran out of time: every call was stopped inside the gateway's timeout"
@@ -456,7 +459,8 @@ class _Draft:
         """The answer to the call that failed first."""
         if isinstance(failure, OutOfShape):
             message = f"the model's answer failed a shape check ({failure.check}): {failure.message}"
-            return self.refused(MODEL_OUTPUT_INVALID, message, log=f"{what}: {failure.check}")
+            at = f" at={','.join(failure.where)}" if failure.where else ""
+            return self.refused(MODEL_OUTPUT_INVALID, message, log=f"{what}: {failure.check}{at}", cause=failure.check)
         if isinstance(failure, NewSectionsUnavailable):
             message = "the plan needs a new section, and this site's template set has no Custom code"
             return self.refused(NEW_SECTIONS_UNAVAILABLE, message, log=f"{what}: a new section")

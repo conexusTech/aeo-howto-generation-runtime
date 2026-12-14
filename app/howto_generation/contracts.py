@@ -304,12 +304,18 @@ class ErrorResponse(BaseModel):
     #: A design's carries `estimated` (`DesignUsage`), so it is serialised as
     #: the instance it is, not as the declared type.
     usage: SerializeAsAny[TokenUsage] | None = None
+    #: Which shape check failed, as a word the gateway can branch on: a
+    #: `design`'s `MODEL_OUTPUT_INVALID` only (`invalid_part`, `truncated`,
+    #: `no_tool_call`, or a scope check's name). Absent otherwise, and then
+    #: left OUT of the body, as `usage` is.
+    cause: str | None = None
 
     @model_serializer(mode="wrap")
-    def _no_usage_key_when_absent(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+    def _no_optional_key_when_absent(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         data: dict[str, Any] = handler(self)
-        if data.get("usage") is None:
-            data.pop("usage", None)
+        for key in ("usage", "cause"):
+            if data.get(key) is None:
+                data.pop(key, None)
         return data
 
 

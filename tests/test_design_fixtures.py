@@ -93,8 +93,9 @@ def test_the_refusal_carries_its_usage() -> None:
     recording = _load("model-output-invalid")
     assert recording["request"] == _load("unmatched")["request"]
     response = recording["response"]
-    assert set(response) == {"error_code", "message", "usage"}
+    assert set(response) == {"error_code", "message", "usage", "cause"}
     assert response["error_code"] == "MODEL_OUTPUT_INVALID"
+    assert response["cause"] == "unknown_part"
     assert "(unknown_part)" in response["message"]
     assert response["usage"]["input_tokens"] > 0
 

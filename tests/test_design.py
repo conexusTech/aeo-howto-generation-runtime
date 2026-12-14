@@ -102,6 +102,8 @@ def _refusal(model: FakeChatModel, check: str, *, usage: DesignUsage = PLAN_USAG
     assert isinstance(result, ErrorResponse), result
     assert result.error_code == "MODEL_OUTPUT_INVALID"
     assert f"({check})" in result.message, result.message
+    # The cause the gateway reads (R4): the check, exactly, in the body.
+    assert result.cause == check and result.model_dump()["cause"] == check
     assert result.usage == usage
     return result
 
@@ -1032,6 +1034,29 @@ class TestNothingTenantIsLogged:
         assert "design: drafted" in caplog.text and "unknown_part" in caplog.text and "invalid_part" in caplog.text
         for value in ("ASK-SENTINEL", "MODEL-SENTINEL", "Split hero", "front desk", "evil.example"):
             assert value not in caplog.text
+
+    def test_a_shape_failure_logs_the_failing_field_never_the_models_value(self, caplog: pytest.LogCaptureFixture) -> None:
+        # R4: the log names where the answer failed; the value there is the
+        # model's text and never reaches it.
+        with caplog.at_level(logging.DEBUG):
+            _refusal(scripted(plan_of(planned(part="VALUE-SENTINEL"))), "invalid_part")
+        assert "invalid_part at=part)" in caplog.text
+        assert "VALUE-SENTINEL" not in caplog.text
+
+    def test_a_content_key_is_logged_as_a_star(self, caplog: pytest.LogCaptureFixture) -> None:
+        # A content key is the model's text too (S2): `*` in the log as in
+        # the message, and the value beside it never.
+        content = {"KEY-SENTINEL": "VALUE-SENTINEL"}
+        model = scripted(plan_of(new_planned("story")), **{"new:story": designed(content=content)})
+        with caplog.at_level(logging.DEBUG):
+            _refusal(model, "invalid_part", usage=PLAN_USAGE + PART_USAGE)
+        assert "at=new_section.content.*" in caplog.text
+        assert "SENTINEL" not in caplog.text
+
+    def test_a_failure_with_no_location_logs_none(self, caplog: pytest.LogCaptureFixture) -> None:
+        with caplog.at_level(logging.DEBUG):
+            _refusal(scripted(DraftedDesign(answer=None, tool_called=False, usage=PLAN_USAGE)), "no_tool_call")
+        assert "no_tool_call)" in caplog.text and "at=" not in caplog.text
 
 
 # --- the server -------------------------------------------------------------------
