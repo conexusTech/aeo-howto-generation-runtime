@@ -1,16 +1,25 @@
 ---
 type: API Route
 title: GET /ping
-description: AgentCore liveness probe. Answers whether the process is up, and deliberately nothing else.
+description: AgentCore health probe. Answers whether the process is up and whether an invocation is running, and deliberately never touches the model.
 resource: GET /ping
 tags: [agentcore, health]
-timestamp: 2026-09-03
+timestamp: 2026-12-14
 ---
 
 # GET /ping
 
-Returns `{"status": "healthy"}`. Required by AgentCore alongside
-[POST /invocations](/endpoints/invocations.md).
+Returns `{"status": "Healthy", "time_of_last_update": <unix seconds>}`, or
+`"HealthyBusy"` while any [POST /invocations](/endpoints/invocations.md) is still
+running. Required by AgentCore.
+
+🔴 **Busy is what keeps a long draft alive.** The runtime's sessions end after
+300 idle seconds (`idleRuntimeSessionTimeout` in `scripts/provision.py`), and
+AgentCore counts a session reporting `Healthy` as idle even while a request is
+in flight. Until 2026-12-14 the probe always said `healthy`, and every design
+draft longer than about 5 minutes died as "Runtime initialization time
+exceeded". The timestamp moves only when the status changes: one that advanced
+on every probe would stop an idle container from ever being released.
 
 ⚠️ **It does not construct the Bedrock client, and must not start.** Doing so
 would turn a misconfigured model id, a missing region or an IAM denial into a

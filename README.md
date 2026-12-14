@@ -9,7 +9,7 @@ Deployed as an **AWS Bedrock AgentCore Runtime** (ARM64, Python 3.12). Called by
 
 ```
 POST /invocations   template + org context  ->  draft article + similarity + audit
-GET  /ping          liveness
+GET  /ping          liveness; HealthyBusy while an invocation runs
 ```
 
 ## Why this exists

@@ -13,6 +13,10 @@ and never construct a Bedrock client.
 from __future__ import annotations
 
 import logging
+import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import get_args
 
 from fastapi import Depends, FastAPI, Request
@@ -108,6 +112,37 @@ logging.basicConfig(
 
 logger = logging.getLogger(__name__)
 
+
+class _Activity:
+    """How many invocations are running, for `GET /ping`."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._running = 0
+        self._changed_at = int(time.time())
+
+    @contextmanager
+    def running(self) -> Iterator[None]:
+        with self._lock:
+            self._running += 1
+            if self._running == 1:
+                self._changed_at = int(time.time())
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._running -= 1
+                if self._running == 0:
+                    self._changed_at = int(time.time())
+
+    def ping(self) -> dict[str, str | int]:
+        with self._lock:
+            status = "HealthyBusy" if self._running else "Healthy"
+            return {"status": status, "time_of_last_update": self._changed_at}
+
+
+_activity = _Activity()
+
 app = FastAPI(
     title="How-to Article Generation",
     description="HOW-4 article generation — Bedrock AgentCore Runtime.",
@@ -116,7 +151,7 @@ app = FastAPI(
 
 
 @app.get("/ping")
-def ping() -> dict[str, str]:
+def ping() -> dict[str, str | int]:
     """AgentCore health probe.
 
     Deliberately does NOT touch `get_chat_model()`. Constructing the Bedrock
@@ -125,15 +160,18 @@ def ping() -> dict[str, str]:
     unhealthy and recycled instead of accepting a request and returning one
     clear typed error. Liveness and model reachability are separate questions;
     this answers only the first.
+
+    🔴 **It says `HealthyBusy` while an invocation is running.** AgentCore ends a
+    session it believes idle once `idleRuntimeSessionTimeout` passes (300 s for
+    this runtime), even mid-request: every design draft longer than that died at
+    about 5 minutes as "Runtime initialization time exceeded". The timestamp
+    moves only when the status changes, as the contract asks, so a finished
+    container still goes idle and is released.
     """
-    return {"status": "healthy"}
+    return _activity.ping()
 
 
-@app.post("/invocations")
-async def invocations(
-    request: Request,
-    model: ChatModel = Depends(get_chat_model),
-) -> JSONResponse:
+async def _invoke(request: Request, model: ChatModel) -> JSONResponse:
     """Generate or regenerate one article, or (`task: "section_copy"`) draft
     one site section's copy, or (`task: "campaign_email"`) draft one campaign
     email, or (`task: "talk_track"`) draft one rep's talk track, or
@@ -254,3 +292,13 @@ async def invocations(
         )
 
     return JSONResponse(result.model_dump(mode="json"))
+
+
+@app.post("/invocations")
+async def invocations(
+    request: Request,
+    model: ChatModel = Depends(get_chat_model),
+) -> JSONResponse:
+    """The request is busy, for `GET /ping`, until the handler returns. See `_invoke`."""
+    with _activity.running():
+        return await _invoke(request, model)

@@ -1113,3 +1113,35 @@ Clear every dependency override — so a real Bedrock client would be built if a
 **Expect**
 
 HTTP 200. If the probe touched the model, a bad model id or an IAM denial would recycle the container instead of returning one clear typed error.
+
+---
+
+### Check: gen-ping-busy-while-invoking
+
+**Requirement:** A draft longer than the idle timeout is not cut off
+**Surface:** `GET /ping`
+**Automated:** `tests/test_server.py::TestPing::test_ping_reports_busy_while_an_invocation_runs`
+
+**Do**
+
+With a clock that moves on every read, probe twice while idle, hold one generation open with a model that waits to be released, probe twice, release it, probe again.
+
+**Expect**
+
+`Healthy` before, `HealthyBusy` while the generation runs, `Healthy` after, and the generation answers 200. Two probes in the same status report the same `time_of_last_update`, and it moves forward at each change. A probe that said `Healthy` mid-draft is what let AgentCore end every design draft at about 5 minutes.
+
+---
+
+### Check: gen-ping-idle-after-a-failure
+
+**Requirement:** A draft longer than the idle timeout is not cut off
+**Surface:** `GET /ping`
+**Automated:** `tests/test_server.py::TestPing::test_ping_returns_to_healthy_after_an_invocation_raises`
+
+**Do**
+
+Raise inside one tracked invocation, then call the probe.
+
+**Expect**
+
+`Healthy`. A count that a failure never decremented would keep every container busy, and alive, for its whole hour.

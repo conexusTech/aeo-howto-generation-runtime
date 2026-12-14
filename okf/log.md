@@ -1,5 +1,11 @@
 # Log
 
+## 2026-12-14
+
+### Update
+
+`GET /ping` answers `HealthyBusy` while an invocation runs, and `Healthy` (capitalised, as AgentCore's contract spells it) otherwise, with `time_of_last_update` moving only on a change. The runtime's 300-second idle timeout was ending sessions mid-request: four production design drafts died at 5:03–5:20 as "Runtime initialization time exceeded". Concepts: `endpoints/ping`, `capabilities/howto-article-generation` (new scenario), `qa/howto-article-generation` (two checks).
+
 ## 2026-12-13
 
 ### Update

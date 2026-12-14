@@ -269,3 +269,13 @@ Related: [the pipeline](/lib/generation-pipeline.md) ·
 - THEN it answers healthy
 
 **Checked by:** gen-ping-independent-of-model
+
+#### Scenario: A draft longer than the idle timeout is not cut off
+
+- GIVEN a runtime whose sessions end after 300 idle seconds
+- WHEN an invocation is still running and the health probe is called
+- THEN the probe answers HealthyBusy, so the session is kept alive until the answer is sent
+- AND once every invocation has answered, including one that failed, it answers Healthy again
+- AND its time of last update moves only when that status changes
+
+**Checked by:** gen-ping-busy-while-invoking, gen-ping-idle-after-a-failure

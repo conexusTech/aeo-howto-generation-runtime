@@ -8,10 +8,15 @@ carrying a precise explanation reaches the gateway as "it broke".
 
 from __future__ import annotations
 
+import itertools
+import threading
+
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from app.howto_generation.model import ChatModel, FakeChatModel, GeneratedArticle
+from app.howto_generation import server
 from app.howto_generation.server import app, get_chat_model
 
 TEMPLATE = {
@@ -42,11 +47,86 @@ def client():
     app.dependency_overrides.clear()
 
 
+class BlockingModel(ChatModel):
+    """Holds a generation open until the test lets it finish."""
+
+    def __init__(self) -> None:
+        self.started = threading.Event()
+        self.release = threading.Event()
+
+    def generate(self, *, prompt):  # noqa: ANN001, ANN201
+        self.started.set()
+        assert self.release.wait(10), "the test never released the generation"
+        return FakeChatModel().generate(prompt=prompt)
+
+
 class TestPing:
-    def test_ping_reports_healthy(self, client: TestClient) -> None:
+    def test_ping_reports_healthy_when_idle(self, client: TestClient) -> None:
         response = client.get("/ping")
         assert response.status_code == 200
-        assert response.json() == {"status": "healthy"}
+        assert response.json()["status"] == "Healthy"
+
+    def test_ping_reports_busy_while_an_invocation_runs(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # AgentCore ends a session it believes idle after the runtime's
+        # idleRuntimeSessionTimeout (300 s here), even mid-request. A design
+        # draft runs longer than that, so /ping must say HealthyBusy until the
+        # answer is sent.
+        # A clock that moves on every read, so a timestamp taken per probe
+        # rather than per status change cannot pass.
+        clock = itertools.count(1_000)
+        monkeypatch.setattr(server.time, "time", lambda: next(clock))
+        monkeypatch.setattr(server, "_activity", server._Activity())
+        model = BlockingModel()
+        responses: list[httpx.Response] = []
+        app.dependency_overrides[get_chat_model] = lambda: model
+        try:
+            with TestClient(app) as test_client:
+                idle = test_client.get("/ping").json()
+                idle_again = test_client.get("/ping").json()
+                worker = threading.Thread(
+                    target=lambda: responses.append(
+                        test_client.post(
+                            "/invocations",
+                            json={"operation": "generate", "template": TEMPLATE, "context": CONTEXT},
+                        )
+                    )
+                )
+                worker.start()
+                assert model.started.wait(10)
+                busy = test_client.get("/ping").json()
+                busy_again = test_client.get("/ping").json()
+                model.release.set()
+                worker.join(10)
+                assert not worker.is_alive()
+                after = test_client.get("/ping").json()
+        finally:
+            app.dependency_overrides.clear()
+
+        assert responses[0].status_code == 200
+        assert "sections" in responses[0].json()
+
+        assert idle["status"] == "Healthy"
+        assert busy["status"] == "HealthyBusy"
+        assert after["status"] == "Healthy"
+        # The timestamp moves only when the status changes, or the idle timer
+        # never fires for a container that has finished.
+        assert idle_again["time_of_last_update"] == idle["time_of_last_update"]
+        assert busy_again["time_of_last_update"] == busy["time_of_last_update"]
+        assert idle["time_of_last_update"] < busy["time_of_last_update"]
+        assert busy["time_of_last_update"] < after["time_of_last_update"]
+
+    def test_ping_returns_to_healthy_after_an_invocation_raises(self) -> None:
+        # The handler turns model errors into typed bodies, so the raise is
+        # made at the tracker itself: a count that an exception skipped would
+        # keep the container busy, and alive, for its whole hour.
+        activity = server._Activity()
+        with pytest.raises(RuntimeError):
+            with activity.running():
+                assert activity.ping()["status"] == "HealthyBusy"
+                raise RuntimeError("boom")
+        assert activity.ping()["status"] == "Healthy"
 
     def test_ping_does_not_construct_the_model(self) -> None:
         # Deliberately not overridden here. If /ping touched `get_chat_model`
