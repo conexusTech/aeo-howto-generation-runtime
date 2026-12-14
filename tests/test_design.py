@@ -132,10 +132,11 @@ def sentinel_request(**overrides: Any) -> Any:
 #: sha256 of `design_prompt.PLAN_SYSTEM` and `PART_SYSTEM`, by `PROMPT_VERSION`.
 SYSTEM_PINS = {
     # Re-pinned, not bumped: design-4 has not been deployed (fix round 1, and
-    # again for the plan's notes to the owner, proof fix 2).
+    # again for the plan's notes to the owner, proof fix 2, and for the part's
+    # field placeholder, MS-5 R3/F5).
     "design-4": (
         "ded513cc0255f752901e2a5e12d77a4c5b00e07e1830e7cc8db8eb9b600b8fc4",
-        "4fc06389067ee4585411c1fd40802a3feb7aa2fcf94fa22377a73e1fee3af527",
+        "8ec08cc3d1a744ec30c558d7f262169d8d9c6af9967dbd14604fac08ba66deda",
     ),
 }
 
@@ -325,6 +326,22 @@ class TestThePrompts:
         assert "only words the ask itself gives for it, copied exactly as the ask writes them" in system
         assert "A text the ask does not hold word for word is dropped and its field starts empty" in system
         assert "Only a new section takes content." in system
+
+    def test_a_fields_placeholder_reaches_the_part_prompt_and_the_prompt_says_what_it_is(self) -> None:
+        # R3/F5: the gateway puts a number setting's range in its placeholder,
+        # so the part's data carries it, and the prompt describes the key for
+        # any field that has one, not only for the text a Custom code design
+        # declares.
+        range_hint = "a whole number from 1 to 3"
+        overlay = {"key": "overlay", "kind": "setting", "required": False, "placeholder": range_hint}
+        hero = hero_part(fields=[*hero_part()["fields"], overlay])
+        _, part_prompts = _prompts(request(parts=[hero]), plan_of(planned()))
+        (prompt,) = part_prompts
+        fields = json.loads(inside(prompt))["part"]["fields"]
+        assert next(f for f in fields if f["key"] == "overlay")["placeholder"] == range_hint
+        system = " ".join(design_prompt.PART_SYSTEM.split())
+        assert "a placeholder when it has one" in system
+        assert "A field's placeholder says what it takes, such as a number's range." in system
 
 
 # --- the flow -------------------------------------------------------------------

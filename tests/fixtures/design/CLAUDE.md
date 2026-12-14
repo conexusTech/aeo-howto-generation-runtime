@@ -29,6 +29,11 @@ A design is three files for one part:
   `--mw-space-15`, and there is no `--mw-space-16`), `--mw-header-height`, `--mw-<setting>` for a number
   setting you write with `data-mw-setting`, or one you set yourself. Any other `--mw-` name is refused,
   even with a fallback; name your own properties without the `mw-` prefix.
+- Text on a brand or dark plate (`background: var(--mw-brand)`, a dark photo's scrim) resets the
+  inks on that plate, as the template's own sections do: `--mw-ink-heading`, `--mw-ink-muted`,
+  `--mw-ink-link` and `--mw-ink-link-hover` (`.hero__plate { --mw-ink-heading: var(--mw-brand-text); … }`).
+  The site styles every heading and link in those inks, and in many themes the heading ink is the
+  brand colour, so a heading on a brand plate would vanish.
 - Give every element you style a class of its own and style it by that class (`.hdr__button`),
   never by its tag under another selector (`.hdr a`): `.hdr a` outranks `.hdr__button` and silently
   wins, so `.hdr a { color: inherit }` leaves the button's words in the bar's ink. Only the rich text
@@ -68,32 +73,37 @@ is drawn, on the server, so visitors and search engines see real content before 
 | `data-mw-if="image"` | any element | the element and all it holds, drawn only when that field of the same scope (the part, or the list entry it sits in) has a value: text, a file, a link, a list with entries. It does not mark the field, and may sit beside a field marker |
 | `data-mw-count="cards"` | any element | `data-count` with the number of entries in that list of the same scope, or, inside a list entry, of the list the entry belongs to (`<span data-mw-place></span> of <span data-mw-count="slides"></span>` in a slide), and the number as its text when the element is empty. It does not mark the list |
 | `data-mw-place` | any element inside a list entry, never the list's own element | `data-place` with the entry's place in its list, 1 for the first, and the number as its text when the element is empty. It marks nothing |
-| `data-mw-setting="overlay"` | any element, in a section, the header or the footer; never the site layout or Custom code | `data-<setting in kebab-case>` with the value of that setting of the same scope (the part, or the list entry it sits in): a choice, a switch or a number, never text, media or a link. A number also sets `--mw-<setting in kebab-case>: <n>` in its style. It never writes `data-count` or `data-place` on an element that also counts a list or places an entry: put them on two elements. It marks nothing, and settings may be left unmarked |
+| `data-mw-setting="overlay"` | any element, in a section, the header or the footer; never the site layout or Custom code | `data-<setting in kebab-case>` with the value of that setting of the same scope (the part, or the list entry it sits in): a choice, a switch or a number, never text, media or a link. A number also sets `--mw-<setting in kebab-case>: <n>` in its style. A number's value is its own count, within the range the section's settings give it (a hero banner's `overlay` is 1, 2 or 3), never a percentage: scale it yourself (`opacity: calc(var(--mw-overlay) * 0.25)`). It never writes `data-count` or `data-place` on an element that also counts a list or places an entry: put them on two elements. It marks nothing, and settings may be left unmarked |
 | `data-mw-alt="name"` beside `data-mw-kind="image"` or `"model"` | the `<img>` or `<model-viewer>` | its text from that text field of the same scope, not the file's own (a logo's name). It marks the field, so a required one is shown. `data-mw-alt=""` leaves it no text, for an image that only decorates |
 | `data-mw-tel` beside `data-mw-kind="text"` | `<a>` | the field's text, linked to call it (`tel:`, its digits and `+`). Write no `href` |
 | `data-mw-menu="main"` | a container in the header (required there) or the footer | as a group over the menu's items. Each item **must** mark `label` and `link`; it may hold `data-mw-group="children"` (`label`, `link`) and a mega group's `data-mw-group="columns"` (`heading`, and `data-mw-group="links"` of `label`/`link`) with `promoImage`, `promoLabel`, `promoLink` |
-| `data-mw-site="name"` (`logo`, `phone`, `email`, `address`, `hours`) | as the kind it is, in the layout, header or footer | the site's details |
+| `data-mw-site="name"` (`logo`, `phone`, `email`, `address`, `hours`) | the element the detail is drawn in (an `<img alt="">` for the logo, an element that holds text for the rest), in the layout, header or footer. It is the site's, not a field: it takes no `data-mw-kind`, `data-mw-field` or `data-mw-alt` | the site's details |
 | `data-mw-site="home"` | `<a>` | a link to the site's home page; its children are the label (the logo, say) |
 | `data-mw-site="phone"` on an `<a>` | `<a>` | the main store's phone as text, linked to call it |
 | `data-mw-site="breadcrumbs"` | an empty `<nav>`, in a section (Custom code's included); never the site layout, which has no page trail | the page's trail, as the template draws it |
 | `data-mw-slot="header"`, `"sections"`, `"footer"` | an empty element, in the site layout only | the header, the page's sections in the order the site builder keeps, the footer |
 | `data-mw-slot="forms"` | an empty element, in the footer only (required) | the footer's newsletter form; nothing when it has none |
 | `data-mw-slot="records"` | an empty element, in a section drawn from Meriwether records (store finder and store pages, reviews, guides and collection lists, team grid, testimonials, child pages, forms, search) — required there | the records as the template draws them. Place and style them; never rewrite them |
-| `data-mw-enhance="<kind>"` | the element the template's behaviour wraps | the template's own behaviour, mounted around it: `carousel`, `tabs`, `lightbox`, `compare`, `marquee`, `slider`, `video-facade`, `background-video`, `embed-frame` on the section types whose template has it; `header` and `announcement` on the header (leave the `announcement` element empty; the bar fills it). A restyled carousel still slides, and a designed header keeps the template's phone menu (see the header, below). **Mark every enhancer the section's variant mounts** (the template set lists them by variant: a testimonials Carousel mounts `slider`, its Grid none), and `header` on the header (`announcement` only if you show the bar): one left out is refused, because its behaviour would be lost. Custom code sections take none |
+| `data-mw-enhance="<kind>"` | the element the template's behaviour wraps | the template's own behaviour, mounted around it: `carousel`, `tabs`, `lightbox`, `compare`, `marquee`, `slider`, `video-facade`, `background-video`, `embed-frame` on the section types whose template has it; `header` and `announcement` on the header (leave the `announcement` element empty; the bar fills it). A restyled carousel still slides, and a designed header keeps the template's phone menu (see the header, below). **Mark every enhancer the section's variant mounts** (the template set lists them by variant: a testimonials Carousel mounts `slider`, its Grid none), and `header` on the header (`announcement` only if you show the bar): one left out is refused, because its behaviour would be lost. An element with no behaviour carries no `data-mw-enhance`, not even an empty one. Custom code sections take none |
 
 **Every kind of part has its own fields:**
 
 - **A predefined section** (hero, FAQ, gallery, …) marks the fields its section type already has,
   with the kind that type gives them (an offer's end date is a `date`, a feature's icon an `icon`).
   Every **required** field must be marked; optional ones may be left out. You cannot add fields to a
-  predefined section.
+  predefined section. A button's words come with its link, or neither: mark `primaryHref` wherever
+  you mark `primaryLabel` (`ctaHref` with `ctaLabel`, a row's `linkHref` with its `linkLabel`),
+  because words marked without their link can never be given one.
 - **A Custom code section** declares its fields with its markers: each `data-mw-field` with its kind
   becomes a field the owners edit; a group becomes a list. `data-mw-required` makes a field required
   before publishing, `data-mw-placeholder="…"` is a hint the site builder shows in an optional field while it is
   empty (never content: every new field starts empty, and a required field takes no placeholder), and
   `data-mw-label="Card title"` is its name in the site builder. It may declare a `date`. A link field
   holds only its address, so put a text field inside the `<a>` for its words:
-  `<a data-mw-field="bookingLink" data-mw-kind="link"><span data-mw-field="bookingLabel" data-mw-kind="text"></span></a>`. An icon
+  `<a data-mw-field="bookingLink" data-mw-kind="link"><span data-mw-field="bookingLabel" data-mw-kind="text"></span></a>`.
+  A Custom code link field may also hold a phone link, `tel:` and the number's digits
+  (`tel:+1 919 555 0100`), so its button calls the business; a predefined section's link takes only
+  a page of the site or its address. An icon
   field belongs to predefined sections: draw an icon as an image field (a file from the site's
   library) or as inline SVG in the design, never an icon field.
 - **The header** marks the menu (required) and its own fields: `phone` (on an `<a data-mw-tel>` to

@@ -187,10 +187,11 @@ The object's keys:
 - brief: what this part's design should do.
 - part: the part: part (layout, header, footer or section), a section's
   section_id, template (custom_code is a Custom code section), variant and
-  name, its fields (key, kind, required, and a list's entry fields), the
-  enhancers its variant mounts, records (true when it draws Meriwether
-  records and needs the records slot); for a new section, new_section: its
-  key, its page, where it goes and its name.
+  name, its fields (key, kind, required, a placeholder when it has one, and
+  a list's entry fields), the enhancers its variant mounts, records (true
+  when it draws Meriwether records and needs the records slot); for a new
+  section, new_section: its key, its page, where it goes and its name. A
+  field's placeholder says what it takes, such as a number's range.
 - from: where current comes from: waiting (the draft being changed), own (the
   design the part has now), starting (its template's design) or none (start
   from nothing).
