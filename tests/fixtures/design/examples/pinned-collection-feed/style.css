@@ -1,0 +1,87 @@
+/* The section around this design gives its background and its space above and below. */
+.feed {
+  display: grid;
+  gap: var(--mw-space-8);
+  max-width: var(--mw-container-width);
+  margin-inline: auto;
+  padding-inline: var(--mw-gutter);
+}
+
+.feed__heading {
+  margin: 0;
+  font-family: var(--mw-font-heading);
+  font-weight: var(--mw-weight-heading);
+  font-size: var(--mw-size-h2);
+  line-height: var(--mw-leading-heading);
+  color: var(--mw-ink-heading);
+  text-wrap: balance;
+}
+
+/* How far through the records the visitor is: shown only while the script pins the heading. */
+.feed__track {
+  display: none;
+  height: var(--mw-space-1);
+  margin-top: var(--mw-space-6);
+  overflow: hidden;
+  border-radius: var(--mw-radius-small);
+  background: var(--mw-border);
+}
+
+.feed__bar {
+  height: 100%;
+  background: var(--mw-ink-accent, var(--mw-accent));
+  transform: scaleX(var(--feed-progress, 0));
+  transform-origin: left;
+}
+
+/*
+ * The records slot: the template's feed, placed and styled, never rewritten.
+ * Its own card rules sit in a lower layer, so these win without raising
+ * their weight.
+ */
+.feed__records .mw-feed__list {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--mw-space-6);
+}
+
+.feed__records .mw-card {
+  gap: var(--mw-space-4);
+  padding: var(--mw-space-8);
+  border-radius: var(--mw-radius-large);
+}
+
+.feed__records .mw-card > .mw-media {
+  aspect-ratio: 16 / 9;
+  border-radius: var(--mw-radius-medium);
+}
+
+/* The record the visitor has reached, once the script steps through them. */
+.feed__records .mw-card.is-current {
+  border-color: var(--mw-ink-accent, var(--mw-accent));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .feed__records .mw-card {
+    transition: border-color 0.2s ease;
+  }
+}
+
+/* From 1024px the heading's column sticks below the site's header while the records scroll beside it. */
+@media (min-width: 1024px) {
+  .feed {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    align-items: start;
+    column-gap: var(--mw-space-12);
+  }
+
+  .feed__head {
+    position: sticky;
+    top: var(--mw-header-height, 0px);
+    padding-block: var(--mw-space-6);
+  }
+
+  /* The script sets is-pinned on its root, the element this CSS is nested under: so `&.is-pinned`. */
+  &.is-pinned .feed__track {
+    display: block;
+  }
+}

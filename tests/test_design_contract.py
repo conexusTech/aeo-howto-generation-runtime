@@ -50,6 +50,7 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures" / "design"
 #: (`rules/examples.spec.ts`).
 EXAMPLE_TARGETS: dict[str, tuple[str, str | None]] = {
     "history-timeline": ("section", "custom_code"),
+    "pinned-collection-feed": ("section", "collection_feed"),
     "rearranged-layout": ("layout", None),
     "redesigned-header": ("header", None),
     "restyled-split-hero": ("section", "hero_split"),

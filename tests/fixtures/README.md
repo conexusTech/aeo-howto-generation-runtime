@@ -55,7 +55,7 @@
   after any change to the stub, the handler or the response shape. The
   gateway copies all five into its own `__fixtures__/`.
 - `design/` holds **copies** of aeo-backend's design rules
-  (`src/backend/sites/designs/rules/CLAUDE.md`) and its five worked examples
+  (`src/backend/sites/designs/rules/CLAUDE.md`) and its worked examples
   (`rules/examples/`), for the tests only: the runtime keeps no copy, and the
   prompt always uses the rules and examples the request carries. Re-copy them
   when the gateway's change.

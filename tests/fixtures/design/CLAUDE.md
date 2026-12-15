@@ -19,9 +19,13 @@ A design is three files for one part:
 | `script.js` | optional; one module | 128 KB |
 
 - The HTML is a fragment, not a page: no `<html>`, `<head>` or `<body>`.
-- The CSS is written as if the part were the whole page. Meriwether nests it under the part
-  (`[data-mw-part="…"]`) inside `@layer designs`, so it never reaches another part. Do not write the
-  part's wrapper yourself.
+- The CSS is written as if the part were the whole page. Meriwether nests it under the part's
+  wrapper, `<div data-mw-part="…">` (the site layout's under `body`), inside `@layer designs`, so it
+  never reaches another part, and `html`, `body` and `:root` in it match nothing. Do not write the
+  wrapper yourself; to style the element the CSS is nested under, write `&` (`&.is-pinned { }`, see
+  the script below).
+  A rule that would reach past the part is refused: a selector starting with `~` or `+`, `& ~` or
+  `& +`, `&` inside a function (`:not(&)`), and `@scope`.
 - Use the site theme's custom properties for colour, type, spacing and radius (`var(--mw-brand)`,
   `var(--mw-ink-heading)`, `var(--mw-font-heading)`, `var(--mw-space-6)`, `var(--mw-radius-medium)`, …),
   so the design follows the site's theme and a theme change still reaches it. A kit's theme files list
@@ -39,8 +43,10 @@ A design is three files for one part:
   wins, so `.hdr a { color: inherit }` leaves the button's words in the bar's ink. Only the rich text
   a `longtext` field fills is styled by its tags (`.card__body p`).
 - Name your `@keyframes` with your own prefix, never `mw-`. Don't register `--mw-` properties or
-  write `@font-face`: those belong to the theme. Style only your own part: no selector that starts
-  with `~` or `+` to reach the parts after it.
+  write `@font-face`: those belong to the theme.
+- An inline `<svg>` (a logo or an icon drawn in the design) has its own `width` and `height`
+  attributes, or a size in CSS: without one it takes whatever its box gives it, stretched across a
+  bar or shrunk to nothing.
 - A page has one `<h1>`. Use `<h1>` only in a section that opens a page (a hero); anywhere else it is
   drawn as `<h2>`. An `<h1>` inside a repeated group (a slider's slides) is drawn as `<h1>` only in
   the first entry, and as `<h2>` in the rest. Use headings in order below it.
@@ -131,11 +137,20 @@ design that marks it as text is refused. Give a new kind a new field name.
 exists only for it (an image's frame, a call to action's bar), so a section without it draws no empty
 box. A link with no value already unwraps.
 
+**What a records slot draws.** The template's own markup, with its own classes: place the slot and
+style those classes; never rewrite them or draw records of your own. A collection feed's slot draws,
+in order: `nav.mw-chips` (only when the feed is browsed by category); then `ul.mw-feed__list`, one
+`li.mw-card` per entry holding `div.mw-media` (its image, when it has one; none in the List
+variant), `h3.mw-card__title > a`, a summary `p` when it has one and `p.mw-muted > time` when the
+entries are dated; or, when there is nothing to list, a single `p.mw-muted`; then `nav.mw-pager`
+when there is more than one page. The template's rules for them sit in `@layer sections`, below
+`designs`, so a design's rule wins at any weight: `.feed__records .mw-card { padding: … }`.
+
 **Leaving a field out loses nothing.** A field with content that a new design no longer marks keeps
 its content, and the site builder lists it as not shown by this design. `unshown` is reserved and is
 never a field name.
 
-**Worked examples** are in `examples/` beside this file: a layout, a header, a restyled split hero and two Custom code sections, each passing the check, each with an `about.md` saying what was asked and why each choice keeps to these rules.
+**Worked examples** are in `examples/` beside this file: a layout, a header, a restyled split hero, a collection feed whose script pins its heading and steps through its records, and two Custom code sections, each passing the check, each with an `about.md` saying what was asked and why each choice keeps to these rules.
 
 ## Routing stays Meriwether's
 
@@ -160,7 +175,8 @@ The check refuses, naming the line:
   phone menu.
 - In CSS, a `style` attribute or an SVG attribute: `url()` pointing anywhere but the site's own media
   (`/_media/<id>`, and only a file in this site's media library), `@import`, `@scope`, `</`, `@font-face`, `@property` for a `--mw-` name, `@keyframes` named `mw-…`,
-  a selector starting with `~` or `+`, an escaped function name, and `var()`, `env()` or `attr()` inside
+  a selector that reaches past the part (starting with `~` or `+`, `& ~`, `& +`, or `&` inside a
+  function), an escaped function name, and `var()`, `env()` or `attr()` inside
   `image-set()`, `image()` or `src()`. Fonts come from the theme.
 - In the script: `import` of anything but the approved libraries; `fetch`, `XMLHttpRequest`,
   `WebSocket`, `EventSource`, `navigator.sendBeacon`, `document.cookie`, `eval`, `new Function`,
@@ -194,6 +210,12 @@ export default function (root, { reducedMotion }) {
 }
 ```
 
+- `root` is the element the part's CSS is nested under: a section's, the header's or the footer's
+  `<div data-mw-part>`. So a class the script sets on it is styled with `&`:
+  `root.classList.toggle('is-pinned', pinned)` and `&.is-pinned .feed__head { … }`. **The site layout
+  is the exception:** its CSS is nested under `body`, but its `root` is the layout's own wrapper
+  inside `body`, so `&` there is `body`, not `root`. In the layout, set the class on an element of
+  your own markup and style it by its class.
 - It runs after the content is drawn, inside its own `try`: if it throws, only this part's behaviour
   stops, and the content stays.
 - Everything must work, and be readable, with the script never running.
@@ -211,6 +233,9 @@ export default function (root, { reducedMotion }) {
   setting.
 - **Nothing flashes more than three times a second.**
 - Scroll-driven motion stops when scrolling stops, and needs no pause.
+- **Scroll progress is clamped, never wrapped.** Turn the scroll into a progress from 0 to 1 with
+  `Math.min(1, Math.max(0, p))` and place things from it. Never wrap it with `%`, which jumps from
+  the last position back to the first.
 
 ## What is not possible
 

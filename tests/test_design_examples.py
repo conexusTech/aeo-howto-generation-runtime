@@ -55,6 +55,24 @@ from tests.test_design_contract import (
 
 SETTINGS = Settings(HOWTO_GENERATION_MODEL_ID="anthropic.claude-sonnet-5", HOWTO_GENERATION_BUILD_VERSION="")
 CUSTOM_ID = "7d1c2b3a-0000-4000-8000-0000000000cc"
+FEED_ID = "7d1c2b3a-0000-4000-8000-0000000000fe"
+
+
+def feed_part() -> dict[str, Any]:
+    """A placed collection feed, which draws records, with a design of its own."""
+    return hero_part(
+        section_id=FEED_ID,
+        template="collection_feed",
+        variant="Cards",
+        name="Collection feed",
+        fields=[text("heading")],
+        records=True,
+    )
+
+
+def scope_for(template: str | None) -> dict[str, Any]:
+    """The default request, plus a section of the example's type when none in it has one."""
+    return {"parts": [*site_parts(), feed_part()]} if template == "collection_feed" else {}
 
 
 def asked(name: str) -> str:
@@ -120,14 +138,16 @@ def _top_level_text_fields(markup: str) -> list[dict[str, Any]]:
 class TestEachWorkedExampleFromItsOwnAsk:
     @pytest.mark.parametrize("name", sorted(EXAMPLE_TARGETS))
     def test_is_drafted_as_that_example_on_its_part(self, name: str) -> None:
-        result = drafted(ask=asked(name))
+        part, template = EXAMPLE_TARGETS[name]
+        result = drafted(ask=asked(name), **scope_for(template))
         assert len(result.parts) == 1
         got, want = result.parts[0], example(name)
         assert (got.html, got.css, got.js) == (want["html"], want["css"], want["js"])
-        part, template = EXAMPLE_TARGETS[name]
         assert got.part == part
         if template == "hero_split":
             assert got.section_id == HERO_ID
+        if template == "collection_feed":
+            assert got.section_id == FEED_ID
         if template == "custom_code":
             # No Custom code section in scope: a new one, keyed by the
             # example's name, after the last section of the first page.
