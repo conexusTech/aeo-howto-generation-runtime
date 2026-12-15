@@ -81,3 +81,19 @@ Draft with a plan whose part names a part kind the contract does not have, writt
 
 - Each answer is `MODEL_OUTPUT_INVALID` with `cause` `invalid_part`, `truncated` and `no_tool_call` in turn.
 - The log line for the first ends `invalid_part at=part)`, and the recognisable string appears nowhere in the log; a content key the model wrote is logged as `*`.
+
+### Check: design-answer-has-room
+
+**Requirement:** A large design ask always leaves the model room to answer
+**Surface:** runtime task `design`; the request each plan and part call sends to the model
+**Automated:** `tests/test_design_examples.py::TestTheBedrockPath::test_every_design_call_bounds_its_thinking_by_effort_and_keeps_its_whole_budget`
+
+**Do**
+
+Draft a plan whose first answer is prose, so it is retried with the tool forced, then draft one part; read the three requests sent.
+
+**Expect**
+
+- Every request carries `output_config.effort` `medium` and adaptive thinking.
+- Every request's `max_tokens` is the full design allowance (64000), not cut to make room.
+- A request at the default effort, one without the bound on the retry, or a smaller allowance fails the check.

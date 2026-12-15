@@ -49,3 +49,10 @@ stub off, plus one re-proof of the decline, cost $2.56 in all, each cost recorde
 - THEN the refusal names its cause (the check's name, such as `invalid_part`, `truncated`, `no_tool_call` or a scope check like `unknown_part`) as a field of its own, and the runtime's log names the failing field, never the model's text
 
 **Checked by:** shape-failure-says-what-failed
+
+#### Scenario: A large design ask always leaves the model room to answer
+- GIVEN a design ask large enough that the model could spend its whole allowance thinking
+- WHEN Meriwether drafts the plan and each part, a retried call included
+- THEN every call bounds the model's thinking at medium effort and keeps the full design allowance, never a smaller one, so the answer has room to be written
+
+**Checked by:** design-answer-has-room

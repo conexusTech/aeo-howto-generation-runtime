@@ -493,6 +493,18 @@ class TestTheBedrockPath:
         assert call["tools"] == DESIGN_TOOLS and call["max_tokens"] == 64000
         assert call["system"][0]["text"] == prompt.stable and call["messages"][0]["content"] == prompt.user
 
+    def test_every_design_call_bounds_its_thinking_by_effort_and_keeps_its_whole_budget(self) -> None:
+        # B2 `design-answer-always-has-room`. Sonnet 5 refuses `budget_tokens`
+        # (a 400), so effort is the bound on thinking; at the default `high`
+        # drafts spent the whole budget thinking and answered nothing. The
+        # budget itself is never cut: all 64000 tokens stay the answer's room.
+        bedrock, calls, _ = _bedrock_with([_prose(), _tool(PLAN, PLAN_TOOL), _tool(PART)])
+        bedrock.plan_design(prompt=design_prompt.compose_plan(request()), control=CallControl())
+        bedrock.draft_design_part(prompt=_part_prompt(), control=CallControl())
+        assert [c["output_config"] for c in calls] == [{"effort": "medium"}] * 3
+        assert [c["thinking"] for c in calls] == [{"type": "adaptive"}] * 3
+        assert [c["max_tokens"] for c in calls] == [64000] * 3
+
     def test_the_plan_tool_caps_its_parts_at_six(self) -> None:
         assert model_module._DESIGN_PLAN_TOOL["input_schema"]["properties"]["parts"]["maxItems"] == 6
 

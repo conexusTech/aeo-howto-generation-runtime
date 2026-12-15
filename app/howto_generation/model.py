@@ -1561,6 +1561,14 @@ _DESIGN_TOOLS: list[dict[str, Any]] = [_DESIGN_PLAN_TOOL, _DESIGN_PART_TOOL]
 #: sibling runtime); `output_config.format` is the part it refuses.
 CAMPAIGN_EMAIL_EFFORT = "low"
 
+#: Effort for every design call (B2 `design-answer-always-has-room`). On
+#: Sonnet 5 effort is the only bound on thinking: `budget_tokens` is refused
+#: (400) and task budgets are not offered. At the default `high`, drafts spent
+#: the whole budget thinking and answered nothing; the model's own guidance for
+#: an answer that is almost all thinking is to drop to `medium`, never to cut
+#: `max_tokens`.
+DESIGN_EFFORT = "medium"
+
 
 
 class BedrockChatModel(ChatModel):
@@ -1750,6 +1758,7 @@ class BedrockChatModel(ChatModel):
             control=control,
             tools=_DESIGN_TOOLS,
             max_tokens=self._design_max_tokens,
+            effort=DESIGN_EFFORT,
         )
         return DraftedDesign(
             answer=data, tool_called=True, stop_reason=stop_reason, model_id=self._model_id, usage=usage
@@ -1878,6 +1887,7 @@ class BedrockChatModel(ChatModel):
         control: CallControl | None = None,
         tools: list[dict[str, Any]] | None = None,
         max_tokens: int | None = None,
+        effort: str | None = None,
     ) -> tuple[dict[str, Any], TokenUsage, str | None]:
         """One structured answer through `tool`: the input it was called with,
         the usage of every call made to get it, and the answering call's stop
@@ -1914,6 +1924,8 @@ class BedrockChatModel(ChatModel):
         budget = max_tokens if max_tokens is not None else self._max_tokens
         # With one tool offered, any tool call is that tool's.
         wanted = tool["name"] if len(offered) > 1 else None
+        # Design bounds its thinking; the article and section copy keep the default.
+        effort_config: dict[str, Any] = {"output_config": {"effort": effort}} if effort else {}
         if control is not None and control.stop.is_set():
             raise ModelCallStopped(label, control.spent)
         _opening(control)
@@ -1945,6 +1957,7 @@ class BedrockChatModel(ChatModel):
             system=system,
             messages=messages,
             tools=offered,
+            **effort_config,
             # DELIBERATELY NOT `tool_choice`. Measured on the sibling runtime
             # against the live Mantle endpoint: forcing the tool SUPPRESSES the
             # thinking block, and the model then reasons inside the argument
@@ -1997,6 +2010,7 @@ class BedrockChatModel(ChatModel):
                     system=system,
                     messages=messages,
                     tools=offered,
+                    **effort_config,
                     tool_choice={"type": "tool", "name": tool["name"]},
                     **_waiting_at_most(control),
                 ) as stream:
