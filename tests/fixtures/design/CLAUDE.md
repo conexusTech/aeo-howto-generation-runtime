@@ -145,8 +145,13 @@ in order: `nav.mw-chips` (only when the feed is browsed by category); then `ul.m
 `li.mw-card` per entry holding `div.mw-media` (its image, when it has one; none in the List
 variant), `h3.mw-card__title > a`, a summary `p` when it has one and `p.mw-muted > time` when the
 entries are dated; or, when there is nothing to list, a single `p.mw-muted`; then `nav.mw-pager`
-when there is more than one page. The template's rules for them sit in `@layer sections`, below
-`designs`, so a design's rule wins at any weight: `.feed__records .mw-card { padding: … }`.
+when there is more than one page. In the Carousel variant, unless the design marks
+`data-mw-enhance="carousel"` itself, the template's carousel wraps that list as
+`div.mw-feedcarousel > div.mw-feed__track > ul.mw-feed__list`, its buttons in
+`div.mw-carousel__controls` once the script runs; a design that marks it gets the carousel around
+the element it marks instead, so the feed slides in exactly one. The template's rules for them sit
+in `@layer sections`, below `designs`, so a design's rule wins at any weight:
+`.feed__records .mw-card { padding: … }`.
 
 **Leaving a field out loses nothing.** A field with content that a new design no longer marks keeps
 its content, and the site builder lists it as not shown by this design. `unshown` is reserved and is
