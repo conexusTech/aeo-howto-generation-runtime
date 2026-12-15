@@ -208,7 +208,8 @@ class TestDrafting:
 
     def test_a_field_the_model_did_not_draft_is_reported(self) -> None:
         result = run(request(), drafted(GOOD[0]))
-        assert result.refused["body"] == "the model did not draft this field"
+        # `body` is required: asked for again, left out again (C4).
+        assert result.refused["body"] == section_copy.REQUIRED_LEFT_OUT
         assert result.refused["faqs"] == "the model did not draft this field"
 
 
@@ -1450,3 +1451,59 @@ class TestWhatASectionLists:
         p = prompt_for(template={**TEMPLATE, "shows": {**SHOWS_SERVICES, "name": None}})
         assert "- [shows] The site's collection, whose entries are each a Service" in fenced(p.volatile)
         assert 'collection ""' not in p.volatile
+
+
+class _Answers(FakeChatModel):
+    """A model answering each section call with the next scripted draft."""
+
+    def __init__(self, *answers: DraftedSectionCopy) -> None:
+        super().__init__()
+        self._answers = list(answers)
+
+    def draft_section_copy(self, *, prompt: Any) -> DraftedSectionCopy:
+        self.section_calls.append(prompt)
+        return self._answers.pop(0)
+
+
+class TestRequiredFieldsAreFilled:
+    """C4 `entry-drafts-fill-required-fields`: an entry draft that leaves out
+    a field its collection requires is asked for it once more, alone; still
+    missing, the refusal says it was required."""
+
+    ENTRY = {"subject": "entry", "questions": []}
+    USAGE = model_module.TokenUsage(input_tokens=10, output_tokens=5)
+
+    def test_the_prompt_names_every_required_field(self) -> None:
+        volatile = prompt_for(**self.ENTRY).volatile
+        assert "Required, never left out: headline, body." in volatile
+
+    def test_a_missing_required_field_is_asked_for_again_and_filled(self) -> None:
+        model = _Answers(
+            DraftedSectionCopy(fields=[GOOD[0], GOOD[2]], usage=self.USAGE),
+            DraftedSectionCopy(fields=[GOOD[1]], usage=self.USAGE),
+        )
+        result = run(request(**self.ENTRY), model)
+        assert [[f.name for f in p.fields_to_draft] for p in model.section_calls] == [
+            ["headline", "body", "faqs"],
+            ["body"],
+        ]
+        assert set(result.fields) == {"headline", "body", "faqs"}
+        assert result.refused == {}
+        assert (result.usage.input_tokens, result.usage.output_tokens) == (20, 10)
+
+    def test_still_missing_after_one_re_ask_is_refused_as_required(self) -> None:
+        model = _Answers(
+            DraftedSectionCopy(fields=[GOOD[0], GOOD[2]]),
+            DraftedSectionCopy(fields=[]),
+        )
+        result = run(request(**self.ENTRY), model)
+        assert len(model.section_calls) == 2
+        assert result.refused == {"body": section_copy.REQUIRED_LEFT_OUT}
+        assert "required" in section_copy.REQUIRED_LEFT_OUT
+        assert set(result.fields) == {"headline", "faqs"}
+
+    def test_a_missing_optional_field_is_not_asked_for_again(self) -> None:
+        model = _Answers(DraftedSectionCopy(fields=[GOOD[0], GOOD[1]]))
+        result = run(request(**self.ENTRY), model)
+        assert len(model.section_calls) == 1
+        assert result.refused == {"faqs": "the model did not draft this field"}

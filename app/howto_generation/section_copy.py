@@ -56,6 +56,8 @@ from app.howto_generation.runtime import _context_version, _organization_id
 from app.howto_generation import slots as slots_module
 
 _NOT_DRAFTED = "the model did not draft this field"
+#: A required field the model left out, and left out again when asked for it alone.
+REQUIRED_LEFT_OUT = "required, and the model left it out even when asked for it again"
 #: A brand field the model left out, as the prompt tells it to when the brand
 #: record does not hold what the field asks for.
 BRAND_LEFT_OUT = "left out: the brand record does not hold it"
@@ -611,6 +613,27 @@ def handle(
     fields, notes, refused = normalize(
         drafted, fields_to_draft=to_draft, offered_ids=composition.input_ids
     )
+    # A required field the model left out is asked for once more, alone
+    # (`entry-drafts-fill-required-fields`). That prompt is this one with fewer
+    # fields, so what it shows, and so every source below, is a subset of this one's.
+    missing = [f for f in to_draft if f.required and refused.get(f.name) == _NOT_DRAFTED]
+    if missing:
+        again = model.draft_section_copy(
+            prompt=section_prompt.compose(
+                request, facts=facts, fields_to_draft=missing, preserved=preserved, brand=brand
+            )
+        )
+        drafted = DraftedSectionCopy(
+            fields=[*drafted.fields, *again.fields],
+            disagreements=[*drafted.disagreements, *again.disagreements],
+            usage=(drafted.usage or TokenUsage()) + (again.usage or TokenUsage()),
+        )
+        fields, notes, refused = normalize(
+            drafted, fields_to_draft=to_draft, offered_ids=composition.input_ids
+        )
+        for spec in missing:
+            if refused.get(spec.name) == _NOT_DRAFTED:
+                refused[spec.name] = REQUIRED_LEFT_OUT
     refused.update(refused_up_front)
 
     sources = [*composition.source_texts, *edited_texts(request, edited)]

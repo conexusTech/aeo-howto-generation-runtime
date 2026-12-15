@@ -235,3 +235,13 @@ Related: [the pipeline](/lib/section-copy.md) · [slot resolution](/lib/slot-res
 - AND a list nested any deeper is refused with the path named
 
 **Checked by:** scg-copy-sources
+
+#### Scenario: A collection entry's draft fills every field the collection requires, or says which it could not
+
+- GIVEN a collection entry whose collection requires a summary
+- WHEN the model drafts the entry's benefits, steps and questions but leaves the summary out
+- THEN the model is asked once more for the summary alone, and the draft comes back with it, the cost of both calls counted
+- AND when it is left out again, the draft names the summary as required and not written, never coming back as a silent partial
+- AND an optional field left out is reported without asking again, and the prompt names every required field
+
+**Checked by:** scg-required-fields-filled

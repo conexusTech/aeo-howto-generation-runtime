@@ -352,3 +352,19 @@ Draft an FAQ groups section with a brand tagline and a brand answer, once with a
 **Expect**
 
 With the record, the tagline cites `brand:tagline`; without it, the brand fields are refused as not held and the model is not asked for them; the price and the over-long answer are refused with the nested path named; the manual field and the third level are refused with a typed error. A brand value written without the record, or a nested value that skips a check, fails the check.
+
+---
+
+### Check: scg-required-fields-filled
+
+**Requirement:** A collection entry's draft fills every field the collection requires, or says which it could not
+**Surface:** Section copy task
+**Automated:** `tests/test_section_copy.py::TestRequiredFieldsAreFilled`, `tests/test_section_copy.py::TestDrafting::test_a_field_the_model_did_not_draft_is_reported`
+
+**Do**
+
+Draft an entry whose template requires a headline and a body and leaves a list of questions optional: once with a first answer missing the body and a second answer holding it; once with both answers missing it; once with a first answer missing only the optional list. Read the prompt.
+
+**Expect**
+
+The prompt says `Required, never left out: headline, body.`; the model is asked a second time for the body alone, the draft then holds all three fields with nothing refused and the usage of both calls summed; when the body is missing twice it is refused as required and the other fields are kept; a missing optional list is reported as not drafted after one call only. A required field left out with no second ask, or refused with the generic reason, fails the check.

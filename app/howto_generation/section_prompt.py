@@ -778,6 +778,9 @@ def compose(
     task.append("Write these fields:")
     for spec in fields_to_draft:
         task.extend(_field_line(spec, placed, has_brand=bool(shown_brand)))
+    required = [_safe_name(f.name) for f in fields_to_draft if f.required]
+    if required:
+        task.append("Required, never left out: " + ", ".join(required) + ".")
     if store is not None:
         task.append(
             f"\nThis {noun} is about one store [places.store]. Where the copy says "
