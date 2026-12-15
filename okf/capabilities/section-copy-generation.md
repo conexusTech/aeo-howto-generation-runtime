@@ -236,12 +236,14 @@ Related: [the pipeline](/lib/section-copy.md) · [slot resolution](/lib/slot-res
 
 **Checked by:** scg-copy-sources
 
-#### Scenario: A collection entry's draft fills every field the collection requires, or says which it could not
+#### Scenario: A page section's or a collection entry's draft fills every field its template requires, or says which it could not
 
-- GIVEN a collection entry whose collection requires a summary
-- WHEN the model drafts the entry's benefits, steps and questions but leaves the summary out
-- THEN the model is asked once more for the summary alone, and the draft comes back with it, the cost of both calls counted
-- AND when it is left out again, the draft names the summary as required and not written, never coming back as a silent partial
-- AND an optional field left out is reported without asking again, and the prompt names every required field
+- GIVEN a page section or a collection entry whose template requires a field, such as an entry whose collection requires a summary
+- WHEN the model drafts the other fields but leaves the required one out
+- THEN the model is asked once more for that field alone, in one more call of at most the same size, and the draft comes back with it, the cost of both calls counted
+- AND the second answer adds only the fields it was asked for: every field the first answer wrote is kept as written
+- AND a draft makes at most two model calls in all, so when the first answer needed its forced retry, or took more than 120 seconds, there is no second ask
+- AND when the field is left out again, is not asked for again, or the second ask fails, the draft names it as required and not written and keeps everything else the first answer wrote and the cost of every call made, never coming back as a silent partial or a failure
+- AND an optional field left out is reported without asking again, and the prompt names every required field except a brand field, which the brand rule leaves out when the record does not hold it
 
 **Checked by:** scg-required-fields-filled

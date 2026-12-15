@@ -88,6 +88,10 @@ class DraftedSectionCopy(BaseModel):
     #: `section_copy` bounds it and returns it only as a note.
     disagreements: list[str] = Field(default_factory=list)
     usage: TokenUsage | None = None
+    #: The model calls this answer took: 2 when the first answered in prose
+    #: and the forced retry ran. A draft makes at most two in all, so a
+    #: second leaves no room for the required-field re-ask.
+    calls: int = 1
 
 
 class DraftedCampaignEmail(BaseModel):
@@ -224,10 +228,14 @@ class ChatModel(ABC):
     @abstractmethod
     def generate(self, *, prompt: PromptComposition) -> GeneratedArticle: ...
 
-    def draft_section_copy(self, *, prompt: SectionCopyPrompt) -> DraftedSectionCopy:
-        """Draft one site section. Not abstract, so a test double written for
-        articles alone still constructs; it answers a section request with a
-        failure the server reports as `GENERATION_FAILED`."""
+    def draft_section_copy(
+        self, *, prompt: SectionCopyPrompt, forced_retry: bool = True
+    ) -> DraftedSectionCopy:
+        """Draft one site section. `forced_retry` False makes it one call: an
+        answer in prose then fails rather than being asked again with the tool
+        forced. Not abstract, so a test double written for articles alone
+        still constructs; it answers a section request with a failure the
+        server reports as `GENERATION_FAILED`."""
         raise NotImplementedError(f"{type(self).__name__} does not draft section copy")
 
     def draft_campaign_email(self, *, prompt: CampaignEmailPrompt) -> DraftedCampaignEmail:
@@ -328,7 +336,9 @@ class FakeChatModel(ChatModel):
             return self._customer_message
         return stub_customer_message(prompt)
 
-    def draft_section_copy(self, *, prompt: SectionCopyPrompt) -> DraftedSectionCopy:
+    def draft_section_copy(
+        self, *, prompt: SectionCopyPrompt, forced_retry: bool = True
+    ) -> DraftedSectionCopy:
         self.section_calls.append(prompt)
         if self._section_copy is not None:
             return self._section_copy
@@ -1615,7 +1625,7 @@ class BedrockChatModel(ChatModel):
 
     def generate(self, *, prompt: PromptComposition) -> GeneratedArticle:
         stable, volatile = prompt.split()
-        data, usage, _ = self._stream_tool_call(
+        data, usage, _, _ = self._stream_tool_call(
             stable=stable,
             volatile=volatile,
             user_text="Write the article now.",
@@ -1626,14 +1636,17 @@ class BedrockChatModel(ChatModel):
         article.usage = usage
         return article
 
-    def draft_section_copy(self, *, prompt: SectionCopyPrompt) -> DraftedSectionCopy:
+    def draft_section_copy(
+        self, *, prompt: SectionCopyPrompt, forced_retry: bool = True
+    ) -> DraftedSectionCopy:
         stable, volatile = prompt.split()
-        data, usage, _ = self._stream_tool_call(
+        data, usage, _, calls = self._stream_tool_call(
             stable=stable,
             volatile=volatile,
             user_text="Write the copy now.",
             tool=_SECTION_COPY_TOOL,
             label="section copy",
+            forced_retry=forced_retry,
         )
         raw = data.get("fields")
         # A non-list is dropped to an empty draft rather than raised: unlike an
@@ -1646,7 +1659,9 @@ class BedrockChatModel(ChatModel):
             if isinstance(raw_disagreements, list)
             else []
         )
-        return DraftedSectionCopy(fields=fields, disagreements=disagreements, usage=usage)
+        return DraftedSectionCopy(
+            fields=fields, disagreements=disagreements, usage=usage, calls=calls
+        )
 
     def draft_campaign_email(self, *, prompt: CampaignEmailPrompt) -> DraftedCampaignEmail:
         """One campaign email through `_CAMPAIGN_EMAIL_TOOL`.
@@ -1749,7 +1764,7 @@ class BedrockChatModel(ChatModel):
 
     def _design_call(self, prompt: DesignPrompt, control: CallControl, *, tool: dict[str, Any], label: str) -> DraftedDesign:
         stable, volatile = prompt.split()
-        data, usage, stop_reason = self._stream_tool_call(
+        data, usage, stop_reason, _ = self._stream_tool_call(
             stable=stable,
             volatile=volatile,
             user_text=prompt.user,
@@ -1888,13 +1903,16 @@ class BedrockChatModel(ChatModel):
         tools: list[dict[str, Any]] | None = None,
         max_tokens: int | None = None,
         effort: str | None = None,
-    ) -> tuple[dict[str, Any], TokenUsage, str | None]:
+        forced_retry: bool = True,
+    ) -> tuple[dict[str, Any], TokenUsage, str | None, int]:
         """One structured answer through `tool`: the input it was called with,
-        the usage of every call made to get it, and the answering call's stop
+        the usage of every call made to get it, the answering call's stop
         reason (`max_tokens`: cut off; design refuses that, the article and
-        section copy only log it, as before). Shared by the article,
-        section copy and design tasks, so the streaming, the unforced first
-        call and the one forced retry are the same code for each.
+        section copy only log it, as before), and how many calls it took.
+        Shared by the article, section copy and design tasks, so the
+        streaming, the unforced first call and the one forced retry are the
+        same code for each. `forced_retry` False (section copy's re-ask) makes
+        it one call: an answer in prose is then an answer with no tool call.
 
         Every failure after the first call answered raises `ModelCallFailed`
         carrying what was spent: a forced retry that raises, and an answer with
@@ -1984,8 +2002,11 @@ class BedrockChatModel(ChatModel):
             )
 
         tool_use = _tool_use(response, wanted)
+        calls = 1
 
-        if tool_use is None and (_has_text(response) or _tool_use(response, None) is not None):
+        if forced_retry and tool_use is None and (
+            _has_text(response) or _tool_use(response, None) is not None
+        ):
             # Answered in prose, or through another tool offered. Reachable by design, and it happened on the
             # sibling runtime's first end-to-end run. Retry ONCE with the tool
             # forced: the unforced call already failed, so the choice is a worse
@@ -2027,6 +2048,7 @@ class BedrockChatModel(ChatModel):
             # generation.
             usage = usage + _usage_from_response(response)
             tool_use = _tool_use(response, wanted)
+            calls = 2
 
         if tool_use is None:
             logger.warning(
@@ -2044,7 +2066,7 @@ class BedrockChatModel(ChatModel):
             )
             raise ModelCallFailed(label, usage)
 
-        return dict(tool_use.input), usage, response.stop_reason
+        return dict(tool_use.input), usage, response.stop_reason, calls
 
 
 def parse_article(data: dict[str, Any]) -> GeneratedArticle:

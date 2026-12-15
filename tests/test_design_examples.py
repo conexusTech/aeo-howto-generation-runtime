@@ -738,7 +738,7 @@ class TestAStoppedCall:
     def test_the_article_path_still_reads_the_final_message_whole(self) -> None:
         # No control: the article and section copy read as before.
         bedrock, _, streams = _bedrock_with([_tool({"title": "t", "sections": []})])
-        data, usage, _ = bedrock._stream_tool_call(stable="s", volatile="v", user_text="u", tool={"name": "x"}, label="article")
+        data, usage, _, _ = bedrock._stream_tool_call(stable="s", volatile="v", user_text="u", tool={"name": "x"}, label="article")
         assert usage.input_tokens == 7 and streams[0].current_message_snapshot is None
 
 

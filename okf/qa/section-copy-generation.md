@@ -357,14 +357,20 @@ With the record, the tagline cites `brand:tagline`; without it, the brand fields
 
 ### Check: scg-required-fields-filled
 
-**Requirement:** A collection entry's draft fills every field the collection requires, or says which it could not
+**Requirement:** A page section's or a collection entry's draft fills every field its template requires, or says which it could not
 **Surface:** Section copy task
-**Automated:** `tests/test_section_copy.py::TestRequiredFieldsAreFilled`, `tests/test_section_copy.py::TestDrafting::test_a_field_the_model_did_not_draft_is_reported`
+**Automated:** `tests/test_section_copy.py::TestRequiredFieldsAreFilled`, `tests/test_section_copy.py::TestTheBedrockPathMakesAtMostTwoCalls`, `tests/test_section_copy.py::TestDrafting::test_a_field_the_model_did_not_draft_is_reported`, `tests/test_section_copy_sources.py::TestTheFieldLines`
 
 **Do**
 
-Draft an entry whose template requires a headline and a body and leaves a list of questions optional: once with a first answer missing the body and a second answer holding it; once with both answers missing it; once with a first answer missing only the optional list. Read the prompt.
+Draft an entry whose template requires a headline and a body and leaves a list of questions optional, with a model that misses the body in its first answer, and a page section of the same template whose second answer holds the body. For the entry, script the second answer in turn: holding the body; empty; a rate-limit error; a failure that reports tokens already spent; the body and the optional list together; the body and a different headline. Then draft once with a first answer that needed its forced retry, once with a first call timed at 120.5 seconds and once at 120 seconds, and twice through the model seam with a fake client: a prose answer, then an answer missing the body; and an answer missing the body, then a prose answer. Read the prompt, with a field name holding a line break and a fence marker, and with a required brand field.
 
 **Expect**
 
-The prompt says `Required, never left out: headline, body.`; the model is asked a second time for the body alone, the draft then holds all three fields with nothing refused and the usage of both calls summed; when the body is missing twice it is refused as required and the other fields are kept; a missing optional list is reported as not drafted after one call only. A required field left out with no second ask, or refused with the generic reason, fails the check.
+- The prompt says `Required, never left out: headline, body.`, never names a brand field there, and writes each field name on one line with no fence marker.
+- The second ask is for the body alone, in one call with no forced retry; answered, the draft holds all three fields with nothing refused and the usage of both calls summed, for an entry and a page section alike.
+- Missing again, after a rate-limit error, or after a failure that spent tokens, the body is refused as required, the headline and list are kept, and the usage is the first call's plus whatever the failed ask spent.
+- A second answer adds only the body: an optional list it also writes is still reported as not drafted, and a headline it writes again does not replace the first.
+- After a forced retry, or a first call over 120 seconds, no second ask is made and the body is refused as required; at exactly 120 seconds the second ask is made. Through the model seam, the draft makes two calls in each case, never three, and a prose second answer is billed and not retried.
+- A missing optional list is reported as not drafted after one call only.
+- A third call, a lost first draft or a lost cost, a field the second answer was not asked for, or a required field refused with the generic reason, fails the check.

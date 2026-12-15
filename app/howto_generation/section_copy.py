@@ -34,8 +34,10 @@ writes the section when a person accepts it.
 from __future__ import annotations
 
 import copy
+import logging
 import re
-from typing import Any, Iterable
+import time
+from typing import Any, Callable, Iterable
 
 from app.config import Settings
 from app.howto_generation import section_checks, section_prompt, similarity, voice
@@ -51,13 +53,19 @@ from app.howto_generation.contracts import (
     SectionTemplateField,
     TokenUsage,
 )
-from app.howto_generation.model import ChatModel, DraftedSectionCopy
+from app.howto_generation.model import ChatModel, DraftedSectionCopy, ModelCallFailed
 from app.howto_generation.runtime import _context_version, _organization_id
 from app.howto_generation import slots as slots_module
 
+logger = logging.getLogger(__name__)
+
 _NOT_DRAFTED = "the model did not draft this field"
-#: A required field the model left out, and left out again when asked for it alone.
-REQUIRED_LEFT_OUT = "required, and the model left it out even when asked for it again"
+#: A required field the model left out: still missing after the re-ask, or
+#: never re-asked because the draft had no call or no time left for it.
+REQUIRED_LEFT_OUT = "required, and the model left it out"
+#: The gateway waits 300 s for a draft. A first call slower than this leaves
+#: no room for a re-ask of at most the same size.
+RE_ASK_WITHIN_SECONDS = 120.0
 #: A brand field the model left out, as the prompt tells it to when the brand
 #: record does not hold what the field asks for.
 BRAND_LEFT_OUT = "left out: the brand record does not hold it"
@@ -575,7 +583,11 @@ def _inputs_used(
 
 
 def handle(
-    request: SectionCopyRequest, *, model: ChatModel, settings: Settings
+    request: SectionCopyRequest,
+    *,
+    model: ChatModel,
+    settings: Settings,
+    clock: Callable[[], float] = time.monotonic,
 ) -> SectionCopyResponse | ErrorResponse:
     """Draft one section's copy, with its refusals, notes, measurement and audit."""
     try:
@@ -603,6 +615,7 @@ def handle(
         brand=brand,
     )
 
+    started = clock()
     if to_draft:
         drafted = model.draft_section_copy(prompt=composition)
     else:
@@ -610,30 +623,44 @@ def handle(
         # nothing to pay for.
         drafted = DraftedSectionCopy()
 
+    first_took = clock() - started
+
     fields, notes, refused = normalize(
         drafted, fields_to_draft=to_draft, offered_ids=composition.input_ids
     )
     # A required field the model left out is asked for once more, alone
-    # (`entry-drafts-fill-required-fields`). That prompt is this one with fewer
-    # fields, so what it shows, and so every source below, is a subset of this one's.
+    # (`entry-drafts-fill-required-fields`), in one call with no forced retry:
+    # a draft makes at most two calls, so a first answer that took the forced
+    # retry gets no re-ask, and neither does one too slow for a second call to
+    # fit the gateway's wait. That prompt is this one with fewer fields, so
+    # what it shows, and so every source below, is a subset of this one's.
     missing = [f for f in to_draft if f.required and refused.get(f.name) == _NOT_DRAFTED]
-    if missing:
-        again = model.draft_section_copy(
-            prompt=section_prompt.compose(
-                request, facts=facts, fields_to_draft=missing, preserved=preserved, brand=brand
+    if missing and drafted.calls == 1 and first_took <= RE_ASK_WITHIN_SECONDS:
+        try:
+            again = model.draft_section_copy(
+                prompt=section_prompt.compose(
+                    request, facts=facts, fields_to_draft=missing, preserved=preserved, brand=brand
+                ),
+                forced_retry=False,
             )
-        )
+        except Exception as exc:
+            # The re-ask is extra: its failure keeps the first draft.
+            logger.warning("section copy: the required-field re-ask failed (%s)", type(exc).__name__)
+            # What it measured was really spent, so it is billed with the draft.
+            again = DraftedSectionCopy(usage=exc.usage if isinstance(exc, ModelCallFailed) else None)
+        # Only what it was asked for: the first pass's fields stay the first pass's.
+        asked = {f.name for f in missing}
         drafted = DraftedSectionCopy(
-            fields=[*drafted.fields, *again.fields],
+            fields=[*drafted.fields, *(f for f in again.fields if f.get("name") in asked)],
             disagreements=[*drafted.disagreements, *again.disagreements],
             usage=(drafted.usage or TokenUsage()) + (again.usage or TokenUsage()),
         )
         fields, notes, refused = normalize(
             drafted, fields_to_draft=to_draft, offered_ids=composition.input_ids
         )
-        for spec in missing:
-            if refused.get(spec.name) == _NOT_DRAFTED:
-                refused[spec.name] = REQUIRED_LEFT_OUT
+    for spec in missing:
+        if refused.get(spec.name) == _NOT_DRAFTED:
+            refused[spec.name] = REQUIRED_LEFT_OUT
     refused.update(refused_up_front)
 
     sources = [*composition.source_texts, *edited_texts(request, edited)]

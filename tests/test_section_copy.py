@@ -30,6 +30,8 @@ from app.howto_generation.model import (
 )
 from app.howto_generation import server
 from app.howto_generation.server import app, get_chat_model
+from tests.test_design_examples import _bedrock_with as _streaming_bedrock
+from tests.test_design_examples import _prose, _tool
 
 SETTINGS = Settings(
     HOWTO_GENERATION_MODEL_ID="anthropic.claude-sonnet-5",
@@ -1454,21 +1456,36 @@ class TestWhatASectionLists:
 
 
 class _Answers(FakeChatModel):
-    """A model answering each section call with the next scripted draft."""
+    """A model answering each section call with the next scripted draft, or
+    raising the next scripted exception; it records whether each call was
+    allowed its forced retry."""
 
-    def __init__(self, *answers: DraftedSectionCopy) -> None:
+    def __init__(self, *answers: DraftedSectionCopy | BaseException) -> None:
         super().__init__()
         self._answers = list(answers)
+        self.forced_retry: list[bool] = []
 
-    def draft_section_copy(self, *, prompt: Any) -> DraftedSectionCopy:
+    def draft_section_copy(self, *, prompt: Any, forced_retry: bool = True) -> DraftedSectionCopy:
         self.section_calls.append(prompt)
-        return self._answers.pop(0)
+        self.forced_retry.append(forced_retry)
+        answer = self._answers.pop(0)
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+
+def _clock(*readings: float) -> Any:
+    """A clock that answers each reading in turn: no real time passes."""
+    left = list(readings)
+    return lambda: left.pop(0)
 
 
 class TestRequiredFieldsAreFilled:
-    """C4 `entry-drafts-fill-required-fields`: an entry draft that leaves out
-    a field its collection requires is asked for it once more, alone; still
-    missing, the refusal says it was required."""
+    """C4 `entry-drafts-fill-required-fields`: a page section's or an entry's
+    draft that leaves out a field its template requires is asked for it once
+    more, alone; still missing, the refusal says it was required. The draft
+    makes at most two model calls in all, and a re-ask that fails never loses
+    the first draft or its cost."""
 
     ENTRY = {"subject": "entry", "questions": []}
     USAGE = model_module.TokenUsage(input_tokens=10, output_tokens=5)
@@ -1507,3 +1524,117 @@ class TestRequiredFieldsAreFilled:
         result = run(request(**self.ENTRY), model)
         assert len(model.section_calls) == 1
         assert result.refused == {"faqs": "the model did not draft this field"}
+
+    MISSING_BODY = (GOOD[0], GOOD[2])
+
+    def test_a_page_section_is_asked_again_too(self) -> None:
+        model = _Answers(
+            DraftedSectionCopy(fields=list(self.MISSING_BODY)),
+            DraftedSectionCopy(fields=[GOOD[1]]),
+        )
+        result = run(request(), model)
+        assert len(model.section_calls) == 2
+        assert result.refused == {}
+
+    def test_the_re_ask_is_one_call_never_followed_by_a_forced_retry(self) -> None:
+        model = _Answers(
+            DraftedSectionCopy(fields=list(self.MISSING_BODY)),
+            DraftedSectionCopy(fields=[GOOD[1]]),
+        )
+        run(request(**self.ENTRY), model)
+        assert model.forced_retry == [True, False]
+
+    def test_a_first_answer_that_took_the_forced_retry_is_not_asked_again(self) -> None:
+        # Two calls already spent: a re-ask would be the third.
+        model = _Answers(DraftedSectionCopy(fields=list(self.MISSING_BODY), calls=2))
+        result = run(request(**self.ENTRY), model)
+        assert len(model.section_calls) == 1
+        assert result.refused == {"body": section_copy.REQUIRED_LEFT_OUT}
+        assert set(result.fields) == {"headline", "faqs"}
+
+    def test_a_re_ask_that_fails_keeps_the_first_draft_and_its_cost(self) -> None:
+        model = _Answers(
+            DraftedSectionCopy(fields=list(self.MISSING_BODY), usage=self.USAGE),
+            RuntimeError("429 Too Many Requests"),
+        )
+        result = run(request(**self.ENTRY), model)
+        assert set(result.fields) == {"headline", "faqs"}
+        assert result.refused == {"body": section_copy.REQUIRED_LEFT_OUT}
+        assert (result.usage.input_tokens, result.usage.output_tokens) == (10, 5)
+
+    def test_a_re_ask_that_fails_after_spending_adds_what_it_spent(self) -> None:
+        spent = model_module.TokenUsage(input_tokens=3, output_tokens=2)
+        model = _Answers(
+            DraftedSectionCopy(fields=list(self.MISSING_BODY), usage=self.USAGE),
+            model_module.ModelCallFailed("section copy", spent),
+        )
+        result = run(request(**self.ENTRY), model)
+        assert set(result.fields) == {"headline", "faqs"}
+        assert result.refused == {"body": section_copy.REQUIRED_LEFT_OUT}
+        assert (result.usage.input_tokens, result.usage.output_tokens) == (13, 7)
+
+    def test_the_re_ask_can_add_only_the_fields_it_was_asked_for(self) -> None:
+        model = _Answers(
+            DraftedSectionCopy(fields=[GOOD[0]]),
+            DraftedSectionCopy(fields=[GOOD[1], GOOD[2]]),
+        )
+        result = run(request(**self.ENTRY), model)
+        assert [f.name for f in model.section_calls[1].fields_to_draft] == ["body"]
+        assert set(result.fields) == {"headline", "body"}
+        assert result.refused == {"faqs": "the model did not draft this field"}
+
+    def test_the_first_pass_keeps_a_field_the_re_ask_writes_again(self) -> None:
+        model = _Answers(
+            DraftedSectionCopy(fields=list(self.MISSING_BODY)),
+            DraftedSectionCopy(
+                fields=[{"name": "headline", "text": "A different headline."}, GOOD[1]]
+            ),
+        )
+        result = run(request(**self.ENTRY), model)
+        assert result.fields["headline"] == GOOD[0]["text"]
+        assert result.fields["body"] == GOOD[1]["text"]
+
+    def test_no_re_ask_when_the_first_call_took_more_than_120_seconds(self) -> None:
+        model = _Answers(DraftedSectionCopy(fields=list(self.MISSING_BODY)))
+        result = section_copy.handle(
+            request(**self.ENTRY), model=model, settings=SETTINGS, clock=_clock(0.0, 120.5)
+        )
+        assert isinstance(result, SectionCopyResponse)
+        assert len(model.section_calls) == 1
+        assert result.refused == {"body": section_copy.REQUIRED_LEFT_OUT}
+
+    def test_a_re_ask_when_the_first_call_took_120_seconds_or_less(self) -> None:
+        model = _Answers(
+            DraftedSectionCopy(fields=list(self.MISSING_BODY)),
+            DraftedSectionCopy(fields=[GOOD[1]]),
+        )
+        result = section_copy.handle(
+            request(**self.ENTRY), model=model, settings=SETTINGS, clock=_clock(0.0, 120.0)
+        )
+        assert isinstance(result, SectionCopyResponse)
+        assert len(model.section_calls) == 2
+        assert result.refused == {}
+
+
+class TestTheBedrockPathMakesAtMostTwoCalls:
+    """The spend bound through the real model seam, with a fake client: the
+    first call, then the forced retry OR the re-ask, never both."""
+
+    def _answer(self, *fields: dict[str, Any]) -> Any:
+        return _tool({"fields": list(fields)}, model_module._SECTION_COPY_TOOL["name"])
+
+    def test_a_forced_retry_leaves_no_room_for_a_re_ask(self) -> None:
+        bedrock, calls, _ = _streaming_bedrock([_prose(), self._answer(GOOD[0], GOOD[2])])
+        result = run(request(subject="entry", questions=[]), bedrock)
+        assert len(calls) == 2
+        assert result.refused == {"body": section_copy.REQUIRED_LEFT_OUT}
+
+    def test_a_re_ask_answered_in_prose_is_not_retried_and_keeps_the_draft(self) -> None:
+        bedrock, calls, _ = _streaming_bedrock([self._answer(GOOD[0], GOOD[2]), _prose()])
+        result = run(request(subject="entry", questions=[]), bedrock)
+        assert len(calls) == 2
+        assert "tool_choice" not in calls[1]
+        assert set(result.fields) == {"headline", "faqs"}
+        assert result.refused == {"body": section_copy.REQUIRED_LEFT_OUT}
+        # Both calls were billed: 7 input tokens each in the fake client.
+        assert result.usage.input_tokens == 14

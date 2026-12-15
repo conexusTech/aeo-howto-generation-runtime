@@ -332,3 +332,10 @@ built per template or per subject, so its definition is byte-stable
 and stays in the cached prefix. The streaming, the unforced first call and the
 one forced retry are the same code as the article's, shared through one helper
 in [the model seam](/lib/model-seam.md).
+
+A required field the first answer left out is asked for once more, alone, in
+one call with no forced retry; that answer may add only the fields it was asked
+for. A draft makes at most two calls, so a first answer that needed its forced
+retry, or took more than 120 seconds of the gateway's 300, gets no second ask.
+A second ask that fails keeps the first draft and bills what it spent. A
+required field still missing is refused as `REQUIRED_LEFT_OUT`.
