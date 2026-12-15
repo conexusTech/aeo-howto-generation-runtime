@@ -523,7 +523,7 @@ def _field_line(
     brand = spec.source == "brand"
     origin = _FROM_BRAND if brand else ""
     if spec.kind != "list":
-        line = f"- {spec.name}: {_kind_text(spec.kind)}{limit}, {need}{origin}"
+        line = f"- {_safe_name(spec.name)}: {_kind_text(spec.kind)}{limit}, {need}{origin}"
         own = [p for p in links if p.field == spec.name and p.item is None]
         if own:
             line += (
@@ -531,7 +531,7 @@ def _field_line(
                 "WHERE THE LINKS GO"
             )
         return [line]
-    lines = [f"- {spec.name}: {_list_text(spec)}, {need}{origin}. Each item has:"]
+    lines = [f"- {_safe_name(spec.name)}: {_list_text(spec)}, {need}{origin}. Each item has:"]
     lines.extend(
         _item_lines(spec, spec.item_fields, "    ", links, brand=brand, has_brand=has_brand)
     )
@@ -778,7 +778,10 @@ def compose(
     task.append("Write these fields:")
     for spec in fields_to_draft:
         task.extend(_field_line(spec, placed, has_brand=bool(shown_brand)))
-    required = [_safe_name(f.name) for f in fields_to_draft if f.required]
+    # Not a brand field: the brand rule leaves out one the record does not hold.
+    required = [
+        _safe_name(f.name) for f in fields_to_draft if f.required and f.source != "brand"
+    ]
     if required:
         task.append("Required, never left out: " + ", ".join(required) + ".")
     if store is not None:
