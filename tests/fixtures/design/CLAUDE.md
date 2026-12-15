@@ -41,7 +41,9 @@ A design is three files for one part:
 - Give every element you style a class of its own and style it by that class (`.hdr__button`),
   never by its tag under another selector (`.hdr a`): `.hdr a` outranks `.hdr__button` and silently
   wins, so `.hdr a { color: inherit }` leaves the button's words in the bar's ink. Only the rich text
-  a `longtext` field fills is styled by its tags (`.card__body p`).
+  a `longtext` field fills is styled by its tags (`.card__body p`), and a records slot's elements
+  that have no class of their own, through the record's own classes only (`.mw-card > p`,
+  `.mw-card__title a`, `.mw-card time`), never by a bare tag.
 - Name your `@keyframes` with your own prefix, never `mw-`. Don't register `--mw-` properties or
   write `@font-face`: those belong to the theme.
 - An inline `<svg>` (a logo or an icon drawn in the design) has its own `width` and `height`

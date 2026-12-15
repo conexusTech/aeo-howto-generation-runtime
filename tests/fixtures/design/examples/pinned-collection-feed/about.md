@@ -27,8 +27,11 @@ title as a link to the post, its summary and its date, as the template draws the
   `p.mw-muted > time` when posts are dated; or one `p.mw-muted` when there is nothing to list; with
   `nav.mw-chips` before and `nav.mw-pager` after when the feed is browsed by category. The design
   places the slot and styles those classes
-  (one column, wider gaps, a 16 by 9 photo, rounder cards). It never writes a card, a title or a
-  link of its own, and the template's card rules, in a lower layer, give way to it.
+  (one column, wider gaps, a 16 by 9 photo, rounder cards). The summary and the date have no class
+  of their own, so they are styled through the record's class (`.mw-card > p` keeps the summary to
+  a readable measure, `.mw-card time` lines up its figures), never by a bare tag. It never writes a
+  card, a title or a link of its own, and the template's card rules, in a lower layer, give way to
+  it.
 - **The script's root.** The script is given the part's wrapper, the same element the CSS is
   nested under, so the class it sets there is styled as `&.is-pinned`. The class it sets on a
   record, `is-current`, is styled on that record's own class, `.mw-card.is-current`.

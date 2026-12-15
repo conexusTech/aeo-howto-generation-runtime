@@ -55,6 +55,15 @@
   border-radius: var(--mw-radius-medium);
 }
 
+/* A record's summary and date have no class of their own: styled through the record's class. */
+.feed__records .mw-card > p {
+  max-width: 60ch;
+}
+
+.feed__records .mw-card time {
+  font-variant-numeric: tabular-nums;
+}
+
 /* The record the visitor has reached, once the script steps through them. */
 .feed__records .mw-card.is-current {
   border-color: var(--mw-ink-accent, var(--mw-accent));
