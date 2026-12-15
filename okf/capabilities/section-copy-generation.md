@@ -243,6 +243,7 @@ Related: [the pipeline](/lib/section-copy.md) · [slot resolution](/lib/slot-res
 - THEN the model is asked once more for that field alone, in one more call of at most the same size, and the draft comes back with it, the cost of both calls counted
 - AND the second answer adds only the fields it was asked for: every field the first answer wrote is kept as written
 - AND a draft makes at most two model calls in all, so when the first answer needed its forced retry, or took more than 120 seconds, there is no second ask
+- AND the second ask is given until 15 seconds before the gateway's 300-second wait ends, whatever the first call took, and a second ask that runs out of that time is a failed second ask
 - AND when the field is left out again, is not asked for again, or the second ask fails, the draft names it as required and not written and keeps everything else the first answer wrote and the cost of every call made, never coming back as a silent partial or a failure
 - AND an optional field left out is reported without asking again, and the prompt names every required field except a brand field, which the brand rule leaves out when the record does not hold it
 

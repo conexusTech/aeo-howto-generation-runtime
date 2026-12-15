@@ -489,7 +489,7 @@ def _item_lines(
         if item.kind == "list":
             need = "required" if item.required else "optional"
             lines.append(
-                f"{indent}- {item.name}: {_list_text(item)}, {need}{origin}. Each item has:"
+                f"{indent}- {_safe_name(item.name)}: {_list_text(item)}, {need}{origin}. Each item has:"
             )
             lines.extend(
                 _item_lines(
@@ -503,7 +503,7 @@ def _item_lines(
             )
             continue
         item_limit = f", at most {item.max_length} characters" if item.max_length else ""
-        line = f"{indent}- {item.name}: {_kind_text(item.kind)}{item_limit}{origin}"
+        line = f"{indent}- {_safe_name(item.name)}: {_kind_text(item.kind)}{item_limit}{origin}"
         own = [p for p in links if p.field == spec.name and p.item_field == item.name]
         if own:
             parts = "; ".join(f"in item {p.item} the label of a link: [{p.id}]" for p in own)

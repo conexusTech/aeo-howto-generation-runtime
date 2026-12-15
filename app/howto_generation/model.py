@@ -229,13 +229,19 @@ class ChatModel(ABC):
     def generate(self, *, prompt: PromptComposition) -> GeneratedArticle: ...
 
     def draft_section_copy(
-        self, *, prompt: SectionCopyPrompt, forced_retry: bool = True
+        self,
+        *,
+        prompt: SectionCopyPrompt,
+        forced_retry: bool = True,
+        control: CallControl | None = None,
     ) -> DraftedSectionCopy:
         """Draft one site section. `forced_retry` False makes it one call: an
         answer in prose then fails rather than being asked again with the tool
-        forced. Not abstract, so a test double written for articles alone
-        still constructs; it answers a section request with a failure the
-        server reports as `GENERATION_FAILED`."""
+        forced. A `control` (the required-field re-ask's) bounds each request's
+        wait for the provider by its deadline, as a design call's is. Not
+        abstract, so a test double written for articles alone still
+        constructs; it answers a section request with a failure the server
+        reports as `GENERATION_FAILED`."""
         raise NotImplementedError(f"{type(self).__name__} does not draft section copy")
 
     def draft_campaign_email(self, *, prompt: CampaignEmailPrompt) -> DraftedCampaignEmail:
@@ -337,7 +343,11 @@ class FakeChatModel(ChatModel):
         return stub_customer_message(prompt)
 
     def draft_section_copy(
-        self, *, prompt: SectionCopyPrompt, forced_retry: bool = True
+        self,
+        *,
+        prompt: SectionCopyPrompt,
+        forced_retry: bool = True,
+        control: CallControl | None = None,
     ) -> DraftedSectionCopy:
         self.section_calls.append(prompt)
         if self._section_copy is not None:
@@ -1637,7 +1647,11 @@ class BedrockChatModel(ChatModel):
         return article
 
     def draft_section_copy(
-        self, *, prompt: SectionCopyPrompt, forced_retry: bool = True
+        self,
+        *,
+        prompt: SectionCopyPrompt,
+        forced_retry: bool = True,
+        control: CallControl | None = None,
     ) -> DraftedSectionCopy:
         stable, volatile = prompt.split()
         data, usage, _, calls = self._stream_tool_call(
@@ -1646,6 +1660,7 @@ class BedrockChatModel(ChatModel):
             user_text="Write the copy now.",
             tool=_SECTION_COPY_TOOL,
             label="section copy",
+            control=control,
             forced_retry=forced_retry,
         )
         raw = data.get("fields")

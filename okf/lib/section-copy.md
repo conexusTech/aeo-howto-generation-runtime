@@ -337,5 +337,9 @@ A required field the first answer left out is asked for once more, alone, in
 one call with no forced retry; that answer may add only the fields it was asked
 for. A draft makes at most two calls, so a first answer that needed its forced
 retry, or took more than 120 seconds of the gateway's 300, gets no second ask.
+The second ask has a deadline, the model seam's `CallControl.deadline`: 15
+seconds short of the gateway's 300, from the start of the draft, which bounds
+each request's wait for the provider as it does a design call's. Only its model
+call is guarded: a failure composing its prompt is raised.
 A second ask that fails keeps the first draft and bills what it spent. A
 required field still missing is refused as `REQUIRED_LEFT_OUT`.

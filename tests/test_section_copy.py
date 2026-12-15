@@ -1458,16 +1458,24 @@ class TestWhatASectionLists:
 class _Answers(FakeChatModel):
     """A model answering each section call with the next scripted draft, or
     raising the next scripted exception; it records whether each call was
-    allowed its forced retry."""
+    allowed its forced retry, and the control (the deadline) it was given."""
 
     def __init__(self, *answers: DraftedSectionCopy | BaseException) -> None:
         super().__init__()
         self._answers = list(answers)
         self.forced_retry: list[bool] = []
+        self.controls: list[model_module.CallControl | None] = []
 
-    def draft_section_copy(self, *, prompt: Any, forced_retry: bool = True) -> DraftedSectionCopy:
+    def draft_section_copy(
+        self,
+        *,
+        prompt: Any,
+        forced_retry: bool = True,
+        control: model_module.CallControl | None = None,
+    ) -> DraftedSectionCopy:
         self.section_calls.append(prompt)
         self.forced_retry.append(forced_retry)
+        self.controls.append(control)
         answer = self._answers.pop(0)
         if isinstance(answer, BaseException):
             raise answer
@@ -1615,6 +1623,52 @@ class TestRequiredFieldsAreFilled:
         assert len(model.section_calls) == 2
         assert result.refused == {}
 
+    def test_a_failure_composing_the_re_ask_surfaces_and_is_not_swallowed_as_the_models(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Only the model call's failure keeps the first draft: a bug in
+        # building the re-ask's prompt is ours, and is raised.
+        real = section_copy.section_prompt.compose
+        composed: list[int] = []
+
+        def compose(*args: Any, **kwargs: Any) -> Any:
+            composed.append(1)
+            if len(composed) == 2:
+                raise RuntimeError("the re-ask's prompt would not compose")
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(section_copy.section_prompt, "compose", compose)
+        model = _Answers(DraftedSectionCopy(fields=list(self.MISSING_BODY)))
+        with pytest.raises(RuntimeError, match="would not compose"):
+            run(request(**self.ENTRY), model)
+        assert len(model.section_calls) == 1
+
+    def test_the_re_ask_has_a_deadline_of_the_gateways_wait_less_a_margin(self) -> None:
+        # The gateway waits 300 s from the start; the re-ask stops 15 s short
+        # of it, whatever the first call took: what is left, less the margin.
+        for first_took in (5.0, 60.0, 120.0):
+            model = _Answers(
+                DraftedSectionCopy(fields=list(self.MISSING_BODY)),
+                DraftedSectionCopy(fields=[GOOD[1]]),
+            )
+            section_copy.handle(
+                request(**self.ENTRY),
+                model=model,
+                settings=SETTINGS,
+                clock=_clock(1000.0, 1000.0 + first_took),
+            )
+            control = model.controls[1]
+            assert control is not None
+            assert control.deadline == 1000.0 + 300.0 - 15.0
+
+    def test_the_first_call_has_no_deadline_of_its_own(self) -> None:
+        model = _Answers(
+            DraftedSectionCopy(fields=list(self.MISSING_BODY)),
+            DraftedSectionCopy(fields=[GOOD[1]]),
+        )
+        run(request(**self.ENTRY), model)
+        assert model.controls[0] is None
+
 
 class TestTheBedrockPathMakesAtMostTwoCalls:
     """The spend bound through the real model seam, with a fake client: the
@@ -1638,3 +1692,12 @@ class TestTheBedrockPathMakesAtMostTwoCalls:
         assert result.refused == {"body": section_copy.REQUIRED_LEFT_OUT}
         # Both calls were billed: 7 input tokens each in the fake client.
         assert result.usage.input_tokens == 14
+
+    def test_the_re_ask_waits_for_the_provider_no_longer_than_its_deadline(self) -> None:
+        # The deadline reaches the request as its timeout (the mechanism the
+        # design calls use); the first call is not bounded by it.
+        bedrock, calls, _ = _streaming_bedrock([self._answer(GOOD[0], GOOD[2]), self._answer(GOOD[1])])
+        result = run(request(subject="entry", questions=[]), bedrock)
+        assert result.refused == {}
+        assert "timeout" not in calls[0]
+        assert 280.0 < calls[1]["timeout"] <= 285.0

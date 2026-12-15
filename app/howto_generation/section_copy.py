@@ -53,7 +53,7 @@ from app.howto_generation.contracts import (
     SectionTemplateField,
     TokenUsage,
 )
-from app.howto_generation.model import ChatModel, DraftedSectionCopy, ModelCallFailed
+from app.howto_generation.model import CallControl, ChatModel, DraftedSectionCopy, ModelCallFailed
 from app.howto_generation.runtime import _context_version, _organization_id
 from app.howto_generation import slots as slots_module
 
@@ -66,6 +66,10 @@ REQUIRED_LEFT_OUT = "required, and the model left it out"
 #: The gateway waits 300 s for a draft. A first call slower than this leaves
 #: no room for a re-ask of at most the same size.
 RE_ASK_WITHIN_SECONDS = 120.0
+#: The gateway's wait for a draft, and how far short of it the re-ask stops,
+#: so the answer still reaches the gateway before it gives up.
+GATEWAY_WAIT_SECONDS = 300.0
+RE_ASK_MARGIN_SECONDS = 15.0
 #: A brand field the model left out, as the prompt tells it to when the brand
 #: record does not hold what the field asks for.
 BRAND_LEFT_OUT = "left out: the brand record does not hold it"
@@ -636,12 +640,18 @@ def handle(
     # what it shows, and so every source below, is a subset of this one's.
     missing = [f for f in to_draft if f.required and refused.get(f.name) == _NOT_DRAFTED]
     if missing and drafted.calls == 1 and first_took <= RE_ASK_WITHIN_SECONDS:
+        # Composed outside the `try`: only the model call's failure is kept as
+        # a failed re-ask, a bug in the prompt is raised.
+        re_ask = section_prompt.compose(
+            request, facts=facts, fields_to_draft=missing, preserved=preserved, brand=brand
+        )
         try:
             again = model.draft_section_copy(
-                prompt=section_prompt.compose(
-                    request, facts=facts, fields_to_draft=missing, preserved=preserved, brand=brand
-                ),
+                prompt=re_ask,
                 forced_retry=False,
+                # What is left of the gateway's wait after the first call, less
+                # the margin: the draft's start plus the wait less the margin.
+                control=CallControl(deadline=started + GATEWAY_WAIT_SECONDS - RE_ASK_MARGIN_SECONDS),
             )
         except Exception as exc:
             # The re-ask is extra: its failure keeps the first draft.
