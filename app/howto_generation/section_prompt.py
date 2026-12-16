@@ -318,9 +318,14 @@ def _towns(stores: Sequence[SectionPlace]) -> list[tuple[str, bool]]:
     return list(towns.values())
 
 
+#: NUL and the bidi controls: invisible, and able to reorder what the model reads.
+_CONTROLS = dict.fromkeys([0, *range(0x202A, 0x202F), *range(0x2066, 0x206A)])
+
+
 def _one_line(value: Any) -> str:
-    """Collapse whitespace so no value can start a fresh line of instruction."""
-    return " ".join(str(value).split()) if value is not None else ""
+    """Collapse whitespace so no value can start a fresh line of instruction,
+    and drop NUL and bidi controls."""
+    return " ".join(str(value).translate(_CONTROLS).split()) if value is not None else ""
 
 
 def _safe_name(name: Any) -> str:

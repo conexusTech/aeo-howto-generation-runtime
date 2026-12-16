@@ -217,7 +217,13 @@ so a gateway that omits them gets the earlier prompt.
   DETAILS, with no id and **never** a source, so a placeholder's "since 2004"
   licenses nothing. The post-checks refuse a drafted field holding one, first of
   every check, as a whole word or phrase in any case with accents left off on
-  both sides. A refused field is not asked for again: the re-ask is for a field
+  both sides, characters that show nothing dropped, every apostrophe as `'` and
+  every dash as a space. A term of 7 or more digits and only phone separators
+  (`( ) - . + space`) is also held when the field's digits, those separators
+  removed, carry it as a whole run, never inside a longer one. Text written
+  without spaces between words (Chinese, Japanese) is not split into words, a
+  stated limit. Every value shown through `_one_line` loses NUL and bidi
+  controls. A refused field is not asked for again: the re-ask is for a field
   the model left out, and asking again from the same inputs buys the same leak.
   Absent or empty, the prompt is byte for byte what it was before.
 

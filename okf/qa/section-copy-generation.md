@@ -382,15 +382,16 @@ Draft an entry whose template requires a headline and a body and leaves a list o
 
 **Requirement:** A draft never carries the template's placeholder facts into a new business's copy
 **Surface:** Section copy task
-**Automated:** `tests/test_section_copy.py::TestAvoidTermsAreRefused`, `tests/test_section_copy.py::TestAvoidTermsInThePrompt`, `tests/test_section_copy.py::TestAvoidTermsAreBounded`
+**Automated:** `tests/test_section_copy.py::TestAvoidTermsAreRefused`, `tests/test_section_copy.py::TestAvoidTermsInThePrompt`, `tests/test_section_copy.py::TestAvoidTermsAreBounded`, `tests/test_section_copy.py::TestAvoidTermsMatchAcrossPunctuation`
 
 **Do**
 
-Draft the services hero with `avoid_terms` `Ridgeline Roofing`, `Ridgeline`, `Côte Street` and `2004`: a body holding "Ridgeline" (in capitals, with extra spaces, as a possessive, before a dash, in fullwidth letters), "cote street", "CÔTE STREET" and "since 2004"; a body holding "Ridgelines", "Ridgelineé", "20045" and "Côte Avenue"; an FAQ answer holding "Ridgeline Roofing"; a required body holding a term; a preserved body holding one. Read the prompt with the terms, with a term holding a line break and one holding the fence's end marker, and with no terms. Send 80 terms of 255 characters, then 81 terms, a 256-character term, an empty term, a string in place of the list, and a number in the list.
+Draft the services hero with `avoid_terms` `Ridgeline Roofing`, `Ridgeline`, `Côte Street` and `2004`: a body holding "Ridgeline" (in capitals, with extra spaces, as a possessive, before a dash, in fullwidth letters), "cote street", "CÔTE STREET" and "since 2004"; a body holding "Ridgelines", "Ridgelineé", "20045" and "Côte Avenue"; an FAQ answer holding "Ridgeline Roofing"; a required body holding a term; a preserved body holding one. With the terms `(503) 555-1234`, `Smith-Jones Roofing` and `O’Brien` too: a body holding the phone as 503-555-1234, 503.555.1234, 5035551234, +1 (503) 555-1234 and in fullwidth digits, "Smith Jones Roofing", "Smith–Jones Roofing", "O'Brien", and "Ridgeline" with a zero-width space inside it; a body holding 95035551234, 50355512349, 503-555-1235, 555-1234, "Smith Jonesy Roofing" and "OBrien"; the term `2004` against "20-04"; a term holding NUL and bidi controls. Read the prompt with the terms, with a term holding a line break and one holding the fence's end marker, and with no terms. Send 80 terms of 255 characters, then 81 terms, a 256-character term, an empty term, a string in place of the list, and a number in the list.
 
 **Expect**
 
 - Each body in the first set is refused with `holds "<term>", another business's detail from the template this site started from`, and the headline is kept; each in the second set is kept as written; the FAQ list is refused whole with item 1's answer named.
+- Each body in the phone and punctuation set is refused for another business's detail; none in its near-miss set is, and "20-04" is not the year; the prompt shows that term with no NUL and no bidi control.
 - The required body is refused with that reason after one model call; the preserved body comes back word for word.
 - The terms sit one per line under ANOTHER BUSINESS'S DETAILS inside the data fence, never in the cached half, never as a source text or an input id; a line break cannot start a line and the marker cannot close the fence.
 - With no terms, or an empty list, the prompt's sha256 equals the one pinned from before the field existed.

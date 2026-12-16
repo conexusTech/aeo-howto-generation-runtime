@@ -603,16 +603,49 @@ def _without_accents(text: str) -> str:
     )
 
 
+#: Characters that show nothing (zero-width, BOM, bidi controls, NUL): a term
+#: with one inside it must still match.
+_INVISIBLE = dict.fromkeys(
+    [0, 0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF, *range(0x202A, 0x202F), *range(0x2066, 0x206A)]
+)
+_APOSTROPHES = dict.fromkeys(map(ord, "\u2018\u2019\u02bc"), "'")
+#: What a phone number is written with between its digits.
+_PHONE_SEPARATORS = re.compile(r"[\s().+-]")
+
+
+def _folded(text: str) -> str:
+    """Invisible characters dropped, accents left off, every apostrophe as `'`
+    and every dash as a space, so `O’Brien` is `O'Brien` and `Smith–Jones` is
+    `Smith Jones`."""
+    plain = _without_accents(text.translate(_INVISIBLE))
+    return normalise(plain).translate(_APOSTROPHES).replace("-", " ")
+
+
+def _phone_digits(term: str) -> str | None:
+    """A term's digits when it is a phone: 7 or more digits and nothing else
+    but separators."""
+    digits = _PHONE_SEPARATORS.sub("", term)
+    return digits if re.fullmatch(r"[0-9]{7,}", digits) else None
+
+
 def avoid_term_held(text: str, terms: Iterable[str]) -> str | None:
     """The first of another business's details `text` holds, or None.
 
-    As `competitor_named`, a whole word or phrase in any case, and with accents
-    left off on both sides: `Côte Street` is in `cote street` and `CÔTE
-    STREET`, and `Ridgeline` is in `Ridgeline's` but not in `Ridgelines`.
+    As `competitor_named`, a whole word or phrase in any case, folded on both
+    sides (`_folded`): `Côte Street` is in `cote street` and `CÔTE STREET`, and
+    `Ridgeline` is in `Ridgeline's` but not in `Ridgelines`. A phone is also
+    held when the text's digits, its separators removed, carry the phone's as a
+    whole run: `(503) 555-1234` is in `503.555.1234`, not in `950355512345`.
+    Words not split by spaces (Chinese, Japanese) are not told apart.
     """
-    plain = _without_accents(text)
+    plain = _folded(text)
+    digits = _PHONE_SEPARATORS.sub("", plain)
     for term in terms:
-        if competitor_named(plain, [_without_accents(term)]) is not None:
+        folded = _folded(term)
+        if competitor_named(plain, [folded]) is not None:
+            return term
+        phone = _phone_digits(folded)
+        if phone and re.search(rf"(?<![0-9]){phone}(?![0-9])", digits):
             return term
     return None
 

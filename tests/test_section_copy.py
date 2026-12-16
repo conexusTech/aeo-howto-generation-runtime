@@ -1851,3 +1851,57 @@ class TestAvoidTermsAreBounded:
 
     def test_absent_terms_default_to_empty(self) -> None:
         assert request().avoid_terms == []
+
+
+#: A phone, a hyphenated name and a curly-apostrophe name, as a site keeps them.
+PHONE_AVOID = ["(503) 555-1234", "Smith-Jones Roofing", "O’Brien"]
+
+
+class TestAvoidTermsMatchAcrossPunctuation:
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Call 503-555-1234 today.",          # a phone in other separators
+            "Call 503.555.1234 today.",
+            "Call 5035551234 today.",            # no separators at all
+            "Call +1 (503) 555-1234 today.",     # the term's own punctuation, after a code
+            "Call (503) 555‑1234.",       # a no-break space and hyphen
+            "Call ５０３-５５５-１２３４.",           # fullwidth digits
+            "Smith Jones Roofing fixes roofs.",  # a space for the hyphen
+            "Smith–Jones Roofing fixes roofs.",  # an en dash for it
+            "Ask O'Brien.",                      # a straight apostrophe for a curly one
+            "Ask OʼBrien.",                 # a modifier-letter apostrophe
+            "Ridge​line clears drains.",    # a zero-width space inside a word
+            "Ridgeline﻿ clears drains.",
+        ],
+    )
+    def test_a_term_written_with_other_punctuation_is_refused(self, text: str) -> None:
+        result = run(request(avoid_terms=PHONE_AVOID + AVOID), drafted(GOOD[0], _body(text)))
+        # By the reason: an unsourced phone is refused by TR-2 as well.
+        assert "another business" in result.refused.get("body", ""), (text, result.refused)
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Order 95035551234 shipped.",        # the phone's digits ending a longer number
+            "Order 50355512349 shipped.",        # and starting one
+            "Call 503-555-1235 today.",          # one digit off
+            "Call 555-1234 today.",              # part of the phone
+            "Smith Jonesy Roofing fixes roofs.",
+            "Ask OBrien.",
+        ],
+    )
+    def test_CONTROL_near_misses_are_kept(self, text: str) -> None:
+        result = run(request(avoid_terms=PHONE_AVOID), drafted(GOOD[0], _body(text)))
+        assert "another business" not in result.refused.get("body", ""), result.refused
+
+    def test_a_short_number_is_matched_as_a_word_not_as_digits(self) -> None:
+        # "2004" has fewer than 7 digits: "20-04" is not the year.
+        result = run(request(avoid_terms=["2004"]), drafted(GOOD[0], _body("Codes 20-04 and 2.004.")))
+        assert "body" in result.fields, result.refused
+
+    def test_a_term_s_nul_and_bidi_controls_never_reach_the_prompt(self) -> None:
+        prompt = prompt_for(avoid_terms=["Ridge\x00line‮ Roofing⁦"])
+        assert "- Ridgeline Roofing" in fenced(prompt.volatile)
+        for ch in "\x00‪‫‬‭‮⁦⁧⁨⁩":
+            assert ch not in prompt.volatile
