@@ -655,7 +655,8 @@ def _holds_phone(text: str, digits: str) -> bool:
             groups = re.findall(r"[0-9]+", span)
             extra = sum(map(len, groups)) - len(want)
             if extra:
-                # Only a code as its own group, a `+` code, or the plain `1`.
+                # Only a code as its own group, a `+` code, the plain `1`, a `00`
+                # dialling prefix, or a trunk `0` before a term of 11+ digits.
                 if len(groups[0]) == extra:
                     groups = groups[1:]
                 elif (

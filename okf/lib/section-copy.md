@@ -225,9 +225,9 @@ so a gateway that omits them gets the earlier prompt.
   phone), and for 10 or more digits up to three leading digits either side
   (`1-503-555-1234`, `+15035551234`, a term `+1 503 555 1234` against
   `(503) 555-1234`; a code fused to the number is read only after `+`, as the
-  plain `1`, after `00`, or as a leading `0` when the term carries a country
-  code, the forms the sourcing check accepts). A shorter number is not held
-  behind more digits. The fold also drops every format character (Unicode
+  plain `1`, after `00`, or as a leading `0` before a term of 11 or more digits
+  (one carrying a country code, or a long national number), the forms the
+  sourcing check accepts). A shorter number is not held behind more digits. The fold also drops every format character (Unicode
   category Cf), the variation selectors and U+034F, and `competitor_named`
   folds the same way, so dash and space folding applies to competitor names
   too and fails closed (a name is held, never missed). Text written
