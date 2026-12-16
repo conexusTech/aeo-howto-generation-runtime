@@ -39,14 +39,15 @@ design.anchors.json               a scripted plan adding two new sections
                                   first
 design.initial-content.json       a scripted plan and part adding a new
                                   section with its starting content: text, a
-                                  picked image, a list's entries, and a line
-                                  not in the ask, dropped with its note
+                                  picked image, a list's entries, a link to a
+                                  page from site_links, and a line not in the
+                                  ask, dropped with its note
 design.new-sections-unavailable.json
                                   an ask for a new section on a site without
                                   Custom code: refused before any call
 ```
 
-Every request is contract design-4: the scope, whether the site can take new
+Every request is contract design-5: the scope, whether the site can take new
 sections, every part as a summary (its own design only when it has one, else
 the key of its starting design, sent once in `starting`).
 
@@ -129,7 +130,8 @@ def build_request(name: str) -> dict[str, Any]:
             'Add a section about our front desk after the FAQ, with its photo, headed "Welcome in", '
             "and these points: free parking, step-free entrance, open Saturdays."
         )
-        return payload(ask=ask, parts=[])
+        site_links = [{"title": "Contact us", "path": "/contact"}, {"title": "Services", "path": "/services"}]
+        return payload(ask=ask, parts=[], site_links=site_links)
     if name == "new-sections-unavailable":
         ask = "Add a new section under the hero with a timeline of our history."
         return payload(ask=ask, parts=[hero_part()], can_add_sections=False)
@@ -244,13 +246,18 @@ def _front_desk(request: dict[str, Any]) -> Any:
         ' data-mw-placeholder="A line about the front desk."></div>'
         '<img data-mw-field="photo" data-mw-kind="image" data-mw-label="Photo">'
         '<ul data-mw-group="points" data-mw-label="Points">'
-        '<li data-mw-field="point" data-mw-kind="text"></li></ul></section>'
+        '<li data-mw-field="point" data-mw-kind="text"></li></ul>'
+        '<a data-mw-field="visit" data-mw-kind="link" data-mw-label="Visit link">'
+        '<span data-mw-field="visitLabel" data-mw-kind="text" data-mw-label="Visit label"'
+        ' data-mw-placeholder="Where the link goes."></span></a></section>'
     )
     content = {
         "heading": "Welcome in",
         "intro": "Our friendly team is here to help you every day.",
         "photo": {"media": request["media"][0]["id"]},
         "points": [{"point": "free parking"}, {"point": "step-free entrance"}, {"point": "open Saturdays"}],
+        # A page from the request's site_links, kept as written (design-5).
+        "visit": "/contact",
     }
     answer = {
         "html": html,

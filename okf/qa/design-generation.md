@@ -118,3 +118,24 @@ Draft with a plan that comes back with an empty list of parts and no notes, then
 - The re-ask that outlasts the deadline is stopped: `TIMED_OUT` with the usage of both plan calls, and no part is called.
 - The re-ask over the prompt cap is never sent: the first plan's `no_parts` is the answer, after one plan call.
 - A re-ask on a decline, a second re-ask, a re-ask that ignores the deadline, one whose usage is dropped, one that outlasts the deadline without answering `TIMED_OUT`, or one sent over the prompt cap fails the check.
+
+---
+
+### Check: design-content-may-hold-links
+
+**Requirement:** A drafted section's button can open a page of the site, so it is never a dead label
+**Surface:** runtime task `design`; a new Custom code section with a link field
+**Automated:** `tests/test_design.py::TestSiteLinksInTheContract`, `tests/test_design.py::TestSiteLinksInThePrompt`, `tests/test_design.py::TestALinkToAPageOfTheSite`, `tests/test_design_fixtures.py::test_a_new_section_carries_its_initial_content`
+
+**Do**
+
+Draft a new section, asked "Add a section inviting people to get in touch.", with `site_links` Contact us `/contact` and Services `/services/drains`, its content holding `cta` `/contact`, `ctaLabel` "Book now" and `title` "get in touch"; then a list entry linking `/services/drains` and one linking `/nowhere`; then `cta` as `/nowhere`, `/contact/`, `/Contact`, `/contact?x=1`, ` /contact`, `https://evil.example/contact` and `tel:+15550100`; then `cta` `/contact` with no `site_links`. Read the plan's and the part's data, with a title holding `</data>`, and the part rules. Send 100 links at every cap, then 101, a 301-character title, a 501-character path, an https address, `//evil.example`, a backslash path, a path with a space, `contact`, an empty path, a phone link, an unknown key and a link with no title.
+
+**Expect**
+
+- `/contact` and the entry's `/services/drains` are kept; "Book now" and every other link value are dropped, with the note counting each emptied field; with no `site_links`, `/contact` is dropped as before.
+- The part's data carries `site_links` exactly as sent, the plan's never; without them the part's data has no such key; a hostile title stays inside the data block, which holds no `<`.
+- The part rules say a link field may take a page's path from `site_links`, exactly, and nothing else, and still leave out dates and icons; `PROMPT_VERSION` is `design-5` and both system texts match the digests pinned under it.
+- 100 links at the caps parse; every other send is `INVALID_REQUEST`.
+- A link kept that is not listed, a listed one dropped, a link in the plan's data, or a changed rules text under an unchanged version, fails the check.
+

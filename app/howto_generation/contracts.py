@@ -1434,6 +1434,17 @@ MAX_DESIGN_NOTE_CHARS = 1000
 MAX_DESIGN_CONTENT_TEXT_CHARS = 4000
 MAX_DESIGN_CONTENT_ENTRIES = 50
 MAX_DESIGN_CONTENT_BYTES = 64 * 1024
+#: The site's pages a new section's link may open
+#: (`design-content-may-hold-links`): as many as a site scope sends pages,
+#: each title and path at a page's own caps (`DesignPage`).
+MAX_DESIGN_SITE_LINKS = 100
+MAX_DESIGN_SITE_LINK_TITLE_CHARS = 300
+MAX_DESIGN_SITE_LINK_PATH_CHARS = 500
+#: A path on the site: the path half of the gateway's `LINK_PATTERN`
+#: (`template-sets/template-set.ts`), a `/` not followed by `/` or `\`, and
+#: no whitespace (written without the look-ahead, which pydantic's regex
+#: engine lacks). Never an address on another host or a phone link.
+_SITE_PATH = r"^/(?:[^\s/\\]\S*)?$"
 #: The gateway's timeout for one draft, in seconds (D4); the runtime stops
 #: its calls a margin inside it (`Settings`).
 MIN_DESIGN_TIMEOUT_SECONDS = 60
@@ -1644,6 +1655,16 @@ class DesignMedia(BaseModel):
     name: str | None = Field(default=None, max_length=300)
 
 
+class DesignSiteLink(BaseModel):
+    """A page of the site a new section's link may open: its title (tenant
+    text, data) and its path, the value a link field takes."""
+
+    model_config = _INBOUND_STRICT
+
+    title: str = Field(max_length=MAX_DESIGN_SITE_LINK_TITLE_CHARS)
+    path: str = Field(max_length=MAX_DESIGN_SITE_LINK_PATH_CHARS, pattern=_SITE_PATH)
+
+
 class DesignCheckReason(BaseModel):
     """One problem the gateway's design check found in the last draft."""
 
@@ -1798,6 +1819,10 @@ class DesignRequest(BaseModel):
         Annotated[str, Field(pattern=r"^--mw-[a-z0-9-]{1,60}$")], Annotated[str, Field(max_length=200)]
     ] = Field(max_length=MAX_DESIGN_THEME_PROPERTIES)
     media: list[DesignMedia] = Field(default_factory=list, max_length=MAX_DESIGN_MEDIA)
+    #: The site's live pages, as a light list (design-5,
+    #: `design-content-may-hold-links`): the only values a new section's link
+    #: may take. Empty when absent, and then a drafted link is dropped.
+    site_links: list[DesignSiteLink] = Field(default_factory=list, max_length=MAX_DESIGN_SITE_LINKS)
     #: The check's reasons for refusing the last draft, when redrafting.
     previous: list[DesignCheckReason] = Field(default_factory=list, max_length=MAX_DESIGN_REASONS)
     #: The draft being redrafted or revised.

@@ -116,7 +116,17 @@
       }
     ],
     "previous": [],
-    "waiting": []
+    "waiting": [],
+    "site_links": [
+      {
+        "title": "Contact us",
+        "path": "/contact"
+      },
+      {
+        "title": "Services",
+        "path": "/services"
+      }
+    ]
   },
   "response": {
     "task": "design",
@@ -144,10 +154,11 @@
               {
                 "point": "open Saturdays"
               }
-            ]
+            ],
+            "visit": "/contact"
           }
         },
-        "html": "<section class=\"desk\"><h2 data-mw-field=\"heading\" data-mw-kind=\"text\" data-mw-required></h2><div data-mw-field=\"intro\" data-mw-kind=\"longtext\" data-mw-label=\"Intro\" data-mw-placeholder=\"A line about the front desk.\"></div><img data-mw-field=\"photo\" data-mw-kind=\"image\" data-mw-label=\"Photo\"><ul data-mw-group=\"points\" data-mw-label=\"Points\"><li data-mw-field=\"point\" data-mw-kind=\"text\"></li></ul></section>",
+        "html": "<section class=\"desk\"><h2 data-mw-field=\"heading\" data-mw-kind=\"text\" data-mw-required></h2><div data-mw-field=\"intro\" data-mw-kind=\"longtext\" data-mw-label=\"Intro\" data-mw-placeholder=\"A line about the front desk.\"></div><img data-mw-field=\"photo\" data-mw-kind=\"image\" data-mw-label=\"Photo\"><ul data-mw-group=\"points\" data-mw-label=\"Points\"><li data-mw-field=\"point\" data-mw-kind=\"text\"></li></ul><a data-mw-field=\"visit\" data-mw-kind=\"link\" data-mw-label=\"Visit link\"><span data-mw-field=\"visitLabel\" data-mw-kind=\"text\" data-mw-label=\"Visit label\" data-mw-placeholder=\"Where the link goes.\"></span></a></section>",
         "css": ".desk { display: grid; gap: 1rem; color: var(--mw-text); }",
         "js": null,
         "description": "The front desk: its photo beside a heading and three points."
@@ -159,7 +170,7 @@
     ],
     "audit": {
       "model_id": "anthropic.claude-sonnet-5",
-      "prompt_version": "design-4",
+      "prompt_version": "design-5",
       "build_version": null,
       "organization_id": "org-1",
       "calls": [

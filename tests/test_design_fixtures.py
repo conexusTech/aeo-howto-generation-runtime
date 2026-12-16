@@ -74,7 +74,7 @@ def test_each_stub_answer_is_the_contract_with_its_audit(name: str) -> None:
     recording = _load(name)
     response = DesignResponse.model_validate(recording["response"])
     assert response.audit.model_id == "stub"
-    assert response.audit.prompt_version == "design-4"
+    assert response.audit.prompt_version == "design-5"
     assert response.audit.organization_id == recording["request"]["organization_id"]
     assert recording["response"]["usage"]["estimated"] is False
     # Every success says whether the ask needs more, true or false (Q1).
@@ -173,6 +173,9 @@ def test_a_new_section_carries_its_initial_content() -> None:
     assert isinstance(content["heading"], str)
     assert content["photo"] == {"media": request["media"][0]["id"]}
     assert [set(entry) for entry in content["points"]] == [{"point"}] * 3
+    # A link to a page the request lists is kept, exactly (design-5).
+    assert {"title": "Contact us", "path": "/contact"} in request["site_links"]
+    assert content["visit"] == "/contact"
     # The model's own line is dropped (D7): the intro starts empty, with a note.
     assert "intro" not in content
     assert response.notes[0] == (

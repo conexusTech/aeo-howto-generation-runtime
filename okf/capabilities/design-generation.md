@@ -64,3 +64,12 @@ stub off, plus one re-proof of the decline, cost $2.56 in all, each cost recorde
 - AND a second plan with no part and no reason fails as `no_parts`, a plan with no part and a reason stays a decline and is not asked again, no other failure is asked again, and with too little of the deadline left, or a re-ask over the prompt cap, the plan is not asked again
 
 **Checked by:** design-plan-reasks-once
+
+#### Scenario: A drafted section's button can open a page of the site, so it is never a dead label
+- GIVEN a site whose live pages the gateway lists with their titles and addresses, and an ask for a new Custom code section with a button
+- WHEN Meriwether drafts it
+- THEN the button's link may come back set to one of those pages' addresses, exactly as listed, and is kept
+- AND a link to anything else (an address not listed, a listed one written differently, another site, a phone number) is dropped and its field starts empty, as is every text the ask did not give
+- AND the list reaches the model only as data, in the part's own call, and with no list a drafted link is dropped as before
+
+**Checked by:** design-content-may-hold-links

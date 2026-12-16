@@ -359,7 +359,8 @@ def kept_from_the_ask(request: DesignRequest, part: DesignPartDraft) -> tuple[De
     a text value is kept when the ask holds it as whole words, whitespace
     aside (`_words`), or when the
     waiting draft of the same section already does (it came from an earlier
-    ask). Anything else is dropped, so the field starts empty and shows its
+    ask), or when it is exactly the path of a page in `site_links` (a link to
+    the site's own page, design-5). Anything else is dropped, so the field starts empty and shows its
     placeholder; an entry left with nothing goes, and so does a list left
     with no entry. Media stays. Returns the part and how many values went."""
     new = part.new_section
@@ -370,11 +371,13 @@ def kept_from_the_ask(request: DesignRequest, part: DesignPartDraft) -> tuple[De
     # "\n" never occurs in a normalised value, so none can match across two
     # sources.
     given = "\n".join([_words(request.ask), *earlier])
+    # A page of the site, exactly as listed, is where a link goes, not copy.
+    pages = {link.path for link in request.site_links}
     dropped = 0
 
     def keep(value: Any) -> bool:
         nonlocal dropped
-        if isinstance(value, str) and _words(value) not in given:
+        if isinstance(value, str) and value not in pages and _words(value) not in given:
             dropped += 1
             return False
         return True

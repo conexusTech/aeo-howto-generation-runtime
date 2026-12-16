@@ -22,7 +22,7 @@ each streamed like an [article](/lib/generation-pipeline.md)'s.
 ## The wire contract
 
 This runtime owns it; the gateway mirrors `tests/fixtures/design.*.json` (see
-`tests/fixtures/README.md`). Contract **design-4**. Every object refuses an
+`tests/fixtures/README.md`). Contract **design-5** (design-4 plus `site_links`). Every object refuses an
 unknown key and every bound is a refusal, never a cut.
 
 Request:
@@ -43,6 +43,7 @@ Request:
 | `media` | At most forty picked media files: `id`, `kind`, `alt`, `name` |
 | `previous` | At most 200 check reasons for the last draft: `part`, `file`, `line`, `rule`, `message`. A part is `layout`, `header`, `footer`, a section id, or `new:<key>` for a new section of the waiting draft |
 | `timeout_seconds` | Optional, 60–900: the gateway's own timeout for this draft. Absent, `HOWTO_GENERATION_DESIGN_TIMEOUT_SECONDS` (900) stands in |
+| `site_links` | Optional, at most 100: the site's live pages, `{title, path}`, a title up to 300 characters and a path up to 500 that is a path on the site (`^/(?:[^\s/\\]\S*)?$`, the path half of the gateway's link pattern: never another host or a phone link). Sent only into part calls, as data, and only when present. The only values a new section's link may take (design-5) |
 | `waiting` | At most 40 parts: the draft being redrafted or revised, in the answer's part shape; each one in scope, a waiting new section on a page in scope, its key once. Their files together at most **8 MiB** of UTF-8 |
 
 Design files are capped in UTF-8 bytes at the gateway's limits: `html` and
@@ -69,7 +70,10 @@ by its `section_id`, or a new Custom code section by `new_section`
   as **whole words** (`ree ship` is no part of `free shipping`; a stop beside
   a word is no part of it), whitespace aside (case counts), or when the
   waiting draft of the same
-  section already does (it came from an earlier ask). Any other text is
+  section already does (it came from an earlier ask), or when it is
+  exactly the `path` of a page in `site_links`, a link to the site's own page
+  (design-5; any other path, a cased or trailing-slash variant, an outside
+  address or a phone link is dropped). Any other text is
   dropped, so its field starts empty and shows its placeholder; an entry
   left with nothing goes, and so does a list left with no entry. Media
   stays. Each new section that lost a value gets a runtime note, `The new
@@ -103,7 +107,7 @@ with no library, file, rule or markup named.
 `parts` is empty only for a **decline** (new pages, forms, outside services,
 a new section where none can go), with why in `notes`. `audit` is
 `{model_id, prompt_version, build_version, organization_id, calls}`,
-`prompt_version` `design-4`; `calls` lists every model call in order,
+`prompt_version` `design-5`; `calls` lists every model call in order,
 `{call: "plan" | "part", part: null | <label>, usage}`. `usage` is every call's
 usage summed. Every design `usage`, the total's and each call's, success or
 failure, carries **`estimated`**: false when every call's output is the
@@ -205,7 +209,8 @@ runs the check; the model cannot run tools or a preview.
 a text field outside a list that is not `data-mw-required` carries
 `data-mw-placeholder`; a required one takes none. **A new section's starting
 content** is the one place the model gives text: only words the ask itself
-gives, copied exactly (the runtime drops any other), media only from `media`,
+gives, copied exactly (the runtime drops any other), a link only to a page's
+path from `site_links` (design-5; before it, links were left out), media only from `media`,
 never an invented fact, name, number, price or claim.
 
 The volatile half names the data's nonce, fresh per call. The user turn carries

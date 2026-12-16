@@ -230,7 +230,7 @@
     "notes": [],
     "audit": {
       "model_id": "anthropic.claude-sonnet-5",
-      "prompt_version": "design-4",
+      "prompt_version": "design-5",
       "build_version": null,
       "organization_id": "org-1",
       "calls": [

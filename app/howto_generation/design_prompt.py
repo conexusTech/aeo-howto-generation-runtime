@@ -46,7 +46,9 @@ from app.howto_generation.contracts import (
     part_key,
 )
 
-PROMPT_VERSION = "design-4"
+#: design-5: the part's content rule lets a link field take a page from
+#: `site_links` (`design-content-may-hold-links`).
+PROMPT_VERSION = "design-5"
 PLAN_TOOL_NAME = "emit_design_plan"
 PART_TOOL_NAME = "emit_design"
 #: Random bytes in the nonce: 32 hex characters, unguessable by the data.
@@ -209,6 +211,8 @@ The object's keys:
   with their alt text.
 - previous: when present, the check's reasons for refusing this part's last
   design, each naming the file, the line and the rule.
+- site_links: when present, the site's pages a link may open, each with its
+  title and path.
 
 WHAT YOU DRAFT.
 - A predefined section marks only the fields its fields list, every required
@@ -245,7 +249,9 @@ field, {{"media": id}} with an id from media; for a list, its entries, each
 an object of its entry fields' values. A text the ask does not hold word for
 word is dropped and its field starts empty, showing its placeholder, so
 never write your own words there, and never invent a fact, a name, a number,
-a price or a claim about the business: leave the field out. Leave out links,
+a price or a claim about the business: leave the field out. A link field may
+take the path of a page from site_links, exactly as site_links writes it, and
+nothing else: leave it out when no page there is where it should go. Leave out
 dates and icons. Only a new section takes content.
 
 THE DESCRIPTION.
@@ -424,6 +430,9 @@ def compose_part(request: DesignRequest, target: PlannedPart, *, direction: str,
     }
     if content:
         data["content"] = content
+    # Absent when the request has none, so such a part call's data is as before.
+    if request.site_links:
+        data["site_links"] = [link.model_dump(mode="json") for link in request.site_links]
     return _composed(
         request,
         stable=stable,
