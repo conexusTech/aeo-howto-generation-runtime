@@ -171,6 +171,8 @@ def _prompts(req: Any, plan: DraftedDesign | None = None) -> tuple[design_prompt
 class TestThePrompts:
     def test_the_prompt_version_and_tools(self) -> None:
         assert design_prompt.PROMPT_VERSION == "design-5"
+        # The module's first line names the version it composes.
+        assert design_prompt.PROMPT_VERSION in (design_prompt.__doc__ or "").splitlines()[0]
         assert (design_prompt.PLAN_TOOL_NAME, design_prompt.PART_TOOL_NAME) == ("emit_design_plan", "emit_design")
 
     def test_the_system_texts_are_pinned_to_their_version(self) -> None:

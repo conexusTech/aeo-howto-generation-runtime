@@ -1,4 +1,4 @@
-"""The prompts for `task: "design"` (Phase MS-4 `design-drafting`, design-4):
+"""The prompts for `task: "design"` (Phase MS-4 `design-drafting`, design-5):
 one to PLAN the change, one to draft each part the plan chose.
 
 Each is split at the cache breakpoint, as section copy is:
