@@ -726,15 +726,21 @@ def handle(
         notes.pop(name, None)
         refused[name] = reason
     # A list counted against one this draft refused would be checked against
-    # nothing: it goes too, saying why.
-    for spec in to_draft:
-        lost = next((i.same_count_as for i in spec.item_fields
-                     if i.same_count_as is not None and i.same_count_as in refused), None)
-        if lost is not None and spec.name in fields:
-            inner = next(i.name for i in spec.item_fields if i.same_count_as == lost)
-            fields.pop(spec.name)
-            notes.pop(spec.name, None)
-            refused[spec.name] = f"each item's {inner} count one per item of {lost}, which was not kept"
+    # nothing: it goes too, saying why. Repeated until nothing more goes, so a
+    # list counted against one of those goes as well, whatever the field order.
+    while True:
+        gone = False
+        for spec in to_draft:
+            lost = next((i.same_count_as for i in spec.item_fields
+                         if i.same_count_as is not None and i.same_count_as in refused), None)
+            if lost is not None and spec.name in fields:
+                inner = next(i.name for i in spec.item_fields if i.same_count_as == lost)
+                fields.pop(spec.name)
+                notes.pop(spec.name, None)
+                refused[spec.name] = f"each item's {inner} count one per item of {lost}, which was not kept"
+                gone = True
+        if not gone:
+            break
 
     drafted_text = copy_text(fields)
     # Over the fields THIS run drafted and kept, before a person's preserved

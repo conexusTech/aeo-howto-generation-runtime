@@ -298,6 +298,47 @@ class TestRowsGoWithTheirColumns:
         assert "columns" in result.refused and "rows" not in result.fields
         assert result.refused["rows"].endswith("which was not kept")
 
+    @staticmethod
+    def _chained() -> dict[str, Any]:
+        """Notes (listed before rows) count their marks against rows, which
+        count their cells against columns: columns -> rows -> notes."""
+        template = comparison("Us vs typical")
+        template["fields"].insert(5, {
+            "name": "notes", "kind": "list", "required": False, "source": "generated",
+            "min_items": 1, "max_items": 4,
+            "item_fields": [
+                _text("label", 40),
+                {"name": "marks", "kind": "list", "required": False, "source": "generated",
+                 "min_items": 1, "max_items": 4, "same_count_as": "rows",
+                 "item_fields": [_text("text", 60)]},
+            ],
+        })
+        return template
+
+    @staticmethod
+    def _notes() -> dict[str, Any]:
+        return {"name": "notes", "inputs_used": [],
+                "items": [{"label": "Note", "marks": [{"text": "Written"}]}]}
+
+    def test_a_chain_of_counts_is_refused_to_its_end(self) -> None:
+        result = draft(
+            self._chained(),
+            answer(columns("Ridgeline", "Typical shop"), self._notes(), rows(["36 months", "12 months"])),
+            avoid_terms=["Ridgeline"],
+        )
+        assert not {"columns", "rows", "notes"} & set(result.fields)
+        assert result.refused["notes"] == (
+            "each item's marks count one per item of rows, which was not kept"
+        )
+
+    def test_CONTROL_a_chain_whose_head_is_kept_is_kept(self) -> None:
+        result = draft(
+            self._chained(),
+            answer(columns("Ironwood", "Typical shop"), self._notes(), rows(["36 months", "12 months"])),
+            avoid_terms=["Ridgeline"],
+        )
+        assert {"columns", "rows", "notes"} <= set(result.fields)
+
     def test_CONTROL_kept_columns_keep_their_rows(self) -> None:
         result = draft(
             comparison("Us vs typical"),

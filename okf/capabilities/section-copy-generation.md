@@ -255,7 +255,7 @@ Related: [the pipeline](/lib/section-copy.md) · [slot resolution](/lib/slot-res
 - WHEN a section or entry is drafted
 - THEN those details are listed in the prompt, inside the data, as another business's to be never written, and none of them licenses a number or a claim
 - AND a drafted field holding one, as a whole word or phrase in any case and with or without its accents (`Ridgeline` in "Ridgeline's crews", not in "Ridgelines"), is refused with a reason naming it and never kept, a list whole when one item holds it
-- AND a curly or straight apostrophe, a dash or a space between words, and a character that shows nothing do not hide one ("O’Brien" is "O'Brien", "Smith-Jones" is "Smith Jones"), and a phone is held whatever its separators ("(503) 555-1234" in "503.555.1234"), but not inside a longer number
+- AND a curly or straight apostrophe, a dash or a space between words, and a character that shows nothing do not hide one ("O’Brien" is "O'Brien", "Smith-Jones" is "Smith Jones"), and a phone is held whatever its separators and with or without a country code ("(503) 555-1234" in "503.555.1234", "1-503-555-1234" and "+15035551234"; a term written with its code is held in the national number), but not inside a longer number, and a number of 7 to 9 digits is not held behind more digits (the new business's "(971) 555-1234" is not "555-1234")
 - AND words written without spaces between them (Chinese, Japanese) are not told apart, so a detail inside such text is not found
 - AND the refused field is not asked for again, and a person's own preserved words are never refused for one
 - AND a request with no such details is drafted exactly as before, and one with more than 80, or one longer than 255 characters, is a typed refusal

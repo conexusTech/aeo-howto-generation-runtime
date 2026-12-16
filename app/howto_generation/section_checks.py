@@ -586,12 +586,14 @@ def _quote(text: str) -> str:
 def competitor_named(text: str, competitors: Iterable[str]) -> str | None:
     """The first competitor `text` names, or None.
 
-    Case-insensitive, after NFKC, as a whole word or phrase: `Ace` is in
-    `Call Ace today` and not in `space`. Whitespace inside a name is flexible.
+    Case-insensitive, folded as `_folded` does (NFKC, accents and characters that
+    show nothing left off, every apostrophe as `'`, every dash as a space), as a
+    whole word or phrase: `Ace` is in `Call Ace today` and not in `space`.
+    Whitespace inside a name is flexible.
     """
-    folded = " ".join(normalise(text).casefold().split())
+    folded = " ".join(_folded(text).casefold().split())
     for name in competitors:
-        needle = " ".join(normalise(name).casefold().split())
+        needle = " ".join(_folded(name).casefold().split())
         if needle and re.search(rf"(?<!\w){re.escape(needle)}(?!\w)", folded):
             return name
     return None
@@ -606,11 +608,15 @@ def _without_accents(text: str) -> str:
 #: Characters that show nothing (zero-width, BOM, bidi controls, NUL): a term
 #: with one inside it must still match.
 _INVISIBLE = dict.fromkeys(
-    [0, 0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF, *range(0x202A, 0x202F), *range(0x2066, 0x206A)]
+    [
+        0, 0xAD, 0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0x2060, 0xFEFF, 0x061C,
+        *range(0x202A, 0x202F), *range(0x2061, 0x206A),
+    ]
 )
 _APOSTROPHES = dict.fromkeys(map(ord, "\u2018\u2019\u02bc"), "'")
 #: What a phone number is written with between its digits.
 _PHONE_SEPARATORS = re.compile(r"[\s().+-]")
+_SEPARATOR_RUN = r"[\s().+-]*"
 
 
 def _folded(text: str) -> str:
@@ -628,24 +634,63 @@ def _phone_digits(term: str) -> str | None:
     return digits if re.fullmatch(r"[0-9]{7,}", digits) else None
 
 
+def _holds_phone(text: str, digits: str) -> bool:
+    """Whether `text` writes the phone `digits` with separators between its
+    digits, as a whole run (never inside a longer number), and, for a national
+    number of 10+ digits, up to three leading digits (a country code) either
+    side: `1-503-555-1234`, `+15035551234`, `503.555.1234`. Written as a number
+    does, not as any digits that happen to join: every group but a country code
+    has two or more digits, so `5.03 5.55 12.34` is no phone. A shorter number
+    is not held behind more digits (`(971) 555-1234` is not `555-1234`)."""
+    national = len(digits) >= 10
+    # A term carrying its own country code is also its national tail.
+    wanted = [digits, *(digits[k:] for k in (1, 2, 3) if len(digits) - k >= 10)]
+    for want in wanted:
+        core = _SEPARATOR_RUN.join(want)
+        code = rf"(?:\+{_SEPARATOR_RUN}[0-9]{{1,3}}|[0-9]{{1,3}}){_SEPARATOR_RUN}" if national else ""
+        pattern = rf"(?<![0-9])(?=((?:{code})?{core})(?![0-9]))" if national else (
+            rf"(?<![0-9])(?=({core})(?![0-9]))"
+        )
+        for found in re.finditer(pattern, text):
+            span = found.group(1)
+            groups = re.findall(r"[0-9]+", span)
+            extra = sum(map(len, groups)) - len(want)
+            if extra:
+                # Only a code as its own group, a `+` code, or the plain `1`.
+                if len(groups[0]) == extra:
+                    groups = groups[1:]
+                elif span.startswith("+") or (extra == 1 and groups[0][0] == "1"):
+                    groups[0] = groups[0][extra:]
+                else:
+                    continue
+            if any(len(g) < 2 for g in groups):
+                continue
+            before = text[: found.start()].rstrip(" ().+-")
+            if not national and before[-1:].isdigit():
+                continue
+            return True
+    return False
+
+
 def avoid_term_held(text: str, terms: Iterable[str]) -> str | None:
     """The first of another business's details `text` holds, or None.
 
     As `competitor_named`, a whole word or phrase in any case, folded on both
     sides (`_folded`): `Côte Street` is in `cote street` and `CÔTE STREET`, and
-    `Ridgeline` is in `Ridgeline's` but not in `Ridgelines`. A phone is also
-    held when the text's digits, its separators removed, carry the phone's as a
-    whole run: `(503) 555-1234` is in `503.555.1234`, not in `950355512345`.
-    Words not split by spaces (Chinese, Japanese) are not told apart.
+    `Ridgeline` is in `Ridgeline's` but not in `Ridgelines`. A term of 7 or more
+    digits and nothing else but separators is a phone and is matched as one
+    (`_holds_phone`), not as a word: `(503) 555-1234` is in `503.555.1234` and
+    `+1 503 555 1234`, not in `950355512345`. Words not split by spaces
+    (Chinese, Japanese) are not told apart.
     """
     plain = _folded(text)
-    digits = _PHONE_SEPARATORS.sub("", plain)
     for term in terms:
         folded = _folded(term)
-        if competitor_named(plain, [folded]) is not None:
-            return term
         phone = _phone_digits(folded)
-        if phone and re.search(rf"(?<![0-9]){phone}(?![0-9])", digits):
+        if phone:
+            if _holds_phone(plain, phone):
+                return term
+        elif competitor_named(plain, [folded]) is not None:
             return term
     return None
 

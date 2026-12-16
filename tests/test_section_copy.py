@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.howto_generation import model as model_module
 from app.howto_generation import section_copy
+from app.howto_generation.section_checks import competitor_named
 from app.howto_generation.contracts import (
     ErrorResponse,
     SectionCopyRequest,
@@ -1872,6 +1873,7 @@ class TestAvoidTermsMatchAcrossPunctuation:
             "Ask O'Brien.",                      # a straight apostrophe for a curly one
             "Ask OʼBrien.",                 # a modifier-letter apostrophe
             "Ridge​line clears drains.",    # a zero-width space inside a word
+            "Ridge\ufeffline clears drains.",   # a BOM inside it
             "Ridgeline﻿ clears drains.",
         ],
     )
@@ -1905,3 +1907,83 @@ class TestAvoidTermsMatchAcrossPunctuation:
         assert "- Ridgeline Roofing" in fenced(prompt.volatile)
         for ch in "\x00‪‫‬‭‮⁦⁧⁨⁩":
             assert ch not in prompt.volatile
+
+
+class TestAPhoneWithACountryCodeIsHeld:
+    """Fix round 2: the phone term is matched with separators BETWEEN its
+    digits, and up to three leading digits (a country code) either side."""
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Call 1-503-555-1234 today.",
+            "Call +1 503-555-1234 today.",
+            "Call 1.503.555.1234 today.",
+            "Call +15035551234 today.",
+            "Call 15035551234 today.",            # the NANP 1, no separator
+            "Call 503.555.1234 7 days a week.",    # a number right after it
+            "Call 503-555-1234 24 hours.",
+            "Call +44 (503) 555-1234 today.",
+        ],
+    )
+    def test_a_sourced_old_phone_with_a_country_code_is_refused(self, text: str) -> None:
+        # The phone is also a source (the record holds it), so only the avoid
+        # check can refuse it, and it must.
+        req = request(
+            avoid_terms=["(503) 555-1234"],
+            page={**payload()["page"], "other_sections_text": ["Our line was (503) 555-1234."]},
+        )
+        result = run(req, drafted(GOOD[0], _body(text)))
+        assert "another business" in result.refused.get("body", ""), (text, result.refused)
+
+    def test_a_term_written_with_a_country_code_holds_the_national_number(self) -> None:
+        result = run(
+            request(avoid_terms=["+1 503 555 1234"]),
+            drafted(GOOD[0], _body("Call (503) 555-1234 today.")),
+        )
+        assert "another business" in result.refused.get("body", ""), result.refused
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Take 5.03 5.55 12.34 off the order.",   # digits split into one-digit groups
+            "Order 95035551234 shipped.",
+            "Order 50355512349 shipped.",
+            "Order 1503555123 shipped.",
+        ],
+    )
+    def test_CONTROL_digits_that_only_look_like_it_are_kept(self, text: str) -> None:
+        result = run(request(avoid_terms=["(503) 555-1234"]), drafted(GOOD[0], _body(text)))
+        assert "another business" not in result.refused.get("body", ""), (text, result.refused)
+
+    @pytest.mark.parametrize("term", ["555-1234", "5551234"])
+    def test_a_short_phone_term_does_not_hold_the_new_business_s_own_number(
+        self, term: str
+    ) -> None:
+        result = run(request(avoid_terms=[term]), drafted(GOOD[0], _body("Call (971) 555-1234.")))
+        assert "another business" not in result.refused.get("body", ""), result.refused
+
+    def test_CONTROL_a_short_phone_term_is_still_held_on_its_own(self) -> None:
+        result = run(request(avoid_terms=["555-1234"]), drafted(GOOD[0], _body("Call 555.1234.")))
+        assert "another business" in result.refused.get("body", ""), result.refused
+
+
+class TestInvisibleCharactersAndCompetitorsFoldAlike:
+    @pytest.mark.parametrize(
+        "ch",
+        ["­", "‎", "‏", "؜", "⁡", "⁢", "⁣", "⁤", "﻿"],
+    )
+    def test_a_character_that_shows_nothing_does_not_hide_a_term(self, ch: str) -> None:
+        result = run(
+            request(avoid_terms=["Ridgeline"]),
+            drafted(GOOD[0], _body(f"Ridge{ch}line clears drains.")),
+        )
+        assert "another business" in result.refused.get("body", ""), (hex(ord(ch)), result.refused)
+
+    def test_a_bidi_character_does_not_hide_a_competitor(self) -> None:
+        for text in ("Call Ace‮ Roofing today.", "Call Ace⁦ Roofing today.",
+                     "Call Ace-Roofing today.", "Call ACE’S ROOFING today."):
+            assert competitor_named(text, ["Ace Roofing", "Ace’s Roofing"]) is not None, text
+
+    def test_CONTROL_another_name_is_not_a_competitor(self) -> None:
+        assert competitor_named("Call Acer Roofing today.", ["Ace Roofing"]) is None

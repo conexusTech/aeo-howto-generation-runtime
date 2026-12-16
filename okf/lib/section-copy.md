@@ -219,8 +219,15 @@ so a gateway that omits them gets the earlier prompt.
   every check, as a whole word or phrase in any case with accents left off on
   both sides, characters that show nothing dropped, every apostrophe as `'` and
   every dash as a space. A term of 7 or more digits and only phone separators
-  (`( ) - . + space`) is also held when the field's digits, those separators
-  removed, carry it as a whole run, never inside a longer one. Text written
+  (`( ) - . + space`) is matched as a phone, not as a word: with separators
+  between its digits, as a whole run never inside a longer number, every group
+  but a leading country code of two or more digits (`5.03 5.55 12.34` is no
+  phone), and for 10 or more digits up to three leading digits either side
+  (`1-503-555-1234`, `+15035551234`, a term `+1 503 555 1234` against
+  `(503) 555-1234`; a code fused to the number is read only after `+` or as the
+  plain `1`). A shorter number is not held behind more digits. The fold also
+  drops soft hyphens and left-to-right, right-to-left and Arabic letter marks
+  and the invisible math operators, and `competitor_named` folds the same way. Text written
   without spaces between words (Chinese, Japanese) is not split into words, a
   stated limit. Every value shown through `_one_line` loses NUL and bidi
   controls. A refused field is not asked for again: the re-ask is for a field
@@ -320,8 +327,9 @@ drafted columns or a person's preserved ones. When the columns were asked for
 and not kept (left out, refused by the counts, the post-checks, a competitor or
 another business's detail), the rows are refused too (`each item's cells count
 one per item of columns, which was not kept`): checked against nothing they
-would land under the live columns. Unchecked only when a person deleted the
-columns.
+would land under the live columns; repeated until nothing more is refused, so a
+list counted against one of those goes too. Unchecked only when a person deleted
+the columns.
 Refused, never cut or padded — either puts words under the wrong column, and an
 empty cell dropped by the allowlist used to shift the rest left — and never
 re-asked: the re-ask is for a required field left out. A cell's tick (`check`)
