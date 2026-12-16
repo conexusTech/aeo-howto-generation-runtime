@@ -605,14 +605,13 @@ def _without_accents(text: str) -> str:
     )
 
 
-#: Characters that show nothing (zero-width, BOM, bidi controls, NUL): a term
-#: with one inside it must still match.
-_INVISIBLE = dict.fromkeys(
-    [
-        0, 0xAD, 0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0x2060, 0xFEFF, 0x061C,
-        *range(0x202A, 0x202F), *range(0x2061, 0x206A),
-    ]
-)
+def _shows_nothing(ch: str) -> bool:
+    """One rule for characters that show nothing: NUL, every format character
+    (category Cf: zero-width, soft hyphen, bidi and tag characters, the invisible
+    math operators), the variation selectors and the combining grapheme joiner."""
+    return ch == "\0" or unicodedata.category(ch) == "Cf" or "\ufe00" <= ch <= "\ufe0f" or ch == "\u034f"
+
+
 _APOSTROPHES = dict.fromkeys(map(ord, "\u2018\u2019\u02bc"), "'")
 #: What a phone number is written with between its digits.
 _PHONE_SEPARATORS = re.compile(r"[\s().+-]")
@@ -623,7 +622,7 @@ def _folded(text: str) -> str:
     """Invisible characters dropped, accents left off, every apostrophe as `'`
     and every dash as a space, so `O’Brien` is `O'Brien` and `Smith–Jones` is
     `Smith Jones`."""
-    plain = _without_accents(text.translate(_INVISIBLE))
+    plain = _without_accents("".join(ch for ch in text if not _shows_nothing(ch)))
     return normalise(plain).translate(_APOSTROPHES).replace("-", " ")
 
 
@@ -647,7 +646,7 @@ def _holds_phone(text: str, digits: str) -> bool:
     wanted = [digits, *(digits[k:] for k in (1, 2, 3) if len(digits) - k >= 10)]
     for want in wanted:
         core = _SEPARATOR_RUN.join(want)
-        code = rf"(?:\+{_SEPARATOR_RUN}[0-9]{{1,3}}|[0-9]{{1,3}}){_SEPARATOR_RUN}" if national else ""
+        code = rf"(?:\+{_SEPARATOR_RUN}[0-9]{{1,3}}|(?:00)?[0-9]{{1,3}}){_SEPARATOR_RUN}" if national else ""
         pattern = rf"(?<![0-9])(?=((?:{code})?{core})(?![0-9]))" if national else (
             rf"(?<![0-9])(?=({core})(?![0-9]))"
         )
@@ -659,13 +658,23 @@ def _holds_phone(text: str, digits: str) -> bool:
                 # Only a code as its own group, a `+` code, or the plain `1`.
                 if len(groups[0]) == extra:
                     groups = groups[1:]
-                elif span.startswith("+") or (extra == 1 and groups[0][0] == "1"):
+                elif (
+                    span.startswith("+")
+                    or groups[0][:extra] == "1"
+                    # `00` dialling prefix, or the national trunk `0` kept in
+                    # front of a number whose term carries its country code:
+                    # the forms `_is_sourced` accepts.
+                    or (groups[0].startswith("00") and extra > 2)
+                    or (groups[0][:extra] == "0" and len(digits) > 10)
+                ):
                     groups[0] = groups[0][extra:]
                 else:
                     continue
             if any(len(g) < 2 for g in groups):
                 continue
-            before = text[: found.start()].rstrip(" ().+-")
+            # Look back a bounded window: only the last digit before the
+            # separators matters, and a run longer than it fails closed (held).
+            before = re.sub(r"[\s().+-]+$", "", text[max(0, found.start() - 32) : found.start()])
             if not national and before[-1:].isdigit():
                 continue
             return True

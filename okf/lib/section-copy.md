@@ -224,10 +224,13 @@ so a gateway that omits them gets the earlier prompt.
   but a leading country code of two or more digits (`5.03 5.55 12.34` is no
   phone), and for 10 or more digits up to three leading digits either side
   (`1-503-555-1234`, `+15035551234`, a term `+1 503 555 1234` against
-  `(503) 555-1234`; a code fused to the number is read only after `+` or as the
-  plain `1`). A shorter number is not held behind more digits. The fold also
-  drops soft hyphens and left-to-right, right-to-left and Arabic letter marks
-  and the invisible math operators, and `competitor_named` folds the same way. Text written
+  `(503) 555-1234`; a code fused to the number is read only after `+`, as the
+  plain `1`, after `00`, or as a leading `0` when the term carries a country
+  code, the forms the sourcing check accepts). A shorter number is not held
+  behind more digits. The fold also drops every format character (Unicode
+  category Cf), the variation selectors and U+034F, and `competitor_named`
+  folds the same way, so dash and space folding applies to competitor names
+  too and fails closed (a name is held, never missed). Text written
   without spaces between words (Chinese, Japanese) is not split into words, a
   stated limit. Every value shown through `_one_line` loses NUL and bidi
   controls. A refused field is not asked for again: the re-ask is for a field

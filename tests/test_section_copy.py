@@ -1967,6 +1967,40 @@ class TestAPhoneWithACountryCodeIsHeld:
         result = run(request(avoid_terms=["555-1234"]), drafted(GOOD[0], _body("Call 555.1234.")))
         assert "another business" in result.refused.get("body", ""), result.refused
 
+    @pytest.mark.parametrize(
+        ("term", "text"),
+        [
+            ("(503) 555-1234", "Call 0015035551234 today."),       # international dialling prefix
+            ("(503) 555-1234", "Call 00445035551234 today."),      # 00 and a two-digit code
+            ("+44 503 555 1234", "Call 0445035551234 today."),     # one dropped leading 0
+            ("+44 20 7946 0958", "Call 020 7946 0958 today."),     # the national trunk 0
+            ("(503) 555-1234", "Call +445035551234 today."),       # a fused code after `+`
+        ],
+    )
+    def test_a_phone_held_in_the_forms_the_sourcing_check_accepts_is_held(
+        self, term: str, text: str
+    ) -> None:
+        result = run(request(avoid_terms=[term]), drafted(GOOD[0], _body(text)))
+        assert "another business" in result.refused.get("body", ""), (text, result.refused)
+
+    @pytest.mark.parametrize(
+        "text",
+        ["Order 95035551234 shipped.", "Order 0445035551234 shipped.", "Order 05035551234 shipped."],
+    )
+    def test_CONTROL_a_fused_prefix_that_is_no_dialling_form_is_kept(self, text: str) -> None:
+        result = run(request(avoid_terms=["(503) 555-1234"]), drafted(GOOD[0], _body(text)))
+        assert "another business" not in result.refused.get("body", ""), (text, result.refused)
+
+    @pytest.mark.parametrize("gap", ["\n", "\t", "\r\n"])
+    def test_a_short_phone_term_ignores_the_new_business_s_area_code_across_a_line_break(
+        self, gap: str
+    ) -> None:
+        result = run(
+            request(avoid_terms=["555-1234"]),
+            drafted(GOOD[0], _body(f"Call (971){gap}555-1234.")),
+        )
+        assert "another business" not in result.refused.get("body", ""), result.refused
+
 
 class TestInvisibleCharactersAndCompetitorsFoldAlike:
     @pytest.mark.parametrize(
@@ -1974,6 +2008,17 @@ class TestInvisibleCharactersAndCompetitorsFoldAlike:
         ["­", "‎", "‏", "؜", "⁡", "⁢", "⁣", "⁤", "﻿"],
     )
     def test_a_character_that_shows_nothing_does_not_hide_a_term(self, ch: str) -> None:
+        result = run(
+            request(avoid_terms=["Ridgeline"]),
+            drafted(GOOD[0], _body(f"Ridge{ch}line clears drains.")),
+        )
+        assert "another business" in result.refused.get("body", ""), (hex(ord(ch)), result.refused)
+
+    @pytest.mark.parametrize(
+        "ch",
+        ["\u180e", "\u206a", "\u206f", "\ufff9", "\U000e0041", "\ufe00", "\ufe0f", "\u034f"],
+    )
+    def test_a_format_character_or_variation_selector_does_not_hide_a_term(self, ch: str) -> None:
         result = run(
             request(avoid_terms=["Ridgeline"]),
             drafted(GOOD[0], _body(f"Ridge{ch}line clears drains.")),
