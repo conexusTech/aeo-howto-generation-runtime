@@ -56,3 +56,11 @@ stub off, plus one re-proof of the decline, cost $2.56 in all, each cost recorde
 - THEN every call bounds the model's thinking at medium effort and keeps the full design allowance, never a smaller one, so the answer has room to be written
 
 **Checked by:** design-answer-has-room
+
+#### Scenario: A plan that comes back with no part and no reason is asked again once, inside the same draft, before the person sees "couldn't be made"
+- GIVEN the model's plan chooses no part and gives no reason, and enough of the draft's deadline is left for another plan and its parts
+- WHEN Meriwether drafts the design
+- THEN the plan is asked once more in the same draft, told that its last answer chose no part and gave no reason and to choose at least one part or say why in notes, under the same deadline, and both plan calls are counted in the draft's usage
+- AND a second plan with no part and no reason fails as `no_parts`, a plan with no part and a reason stays a decline and is not asked again, no other failure is asked again, and with too little of the deadline left the plan is not asked again
+
+**Checked by:** design-plan-reasks-once

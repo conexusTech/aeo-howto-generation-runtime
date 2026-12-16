@@ -87,6 +87,12 @@ TIMED_OUT = "TIMED_OUT"
 #: How long calls told to stop get to report what they spent before the
 #: answer goes without waiting for them.
 STOP_GRACE_SECONDS = 10.0
+#: A plan with no part and no reason is asked again only while at least this
+#: many times what the first plan took is left of the draft's deadline (the
+#: gateway's timeout less the margin): once for a re-ask no slower than the
+#: first, once more for the parts after it. At the default 900 s less 30 s, a
+#: first plan of up to 290 s is asked again.
+PLAN_RE_ASK_ROOM = 2.0
 
 #: The keys a planned part and a drafted part may carry; any other key the
 #: model adds is dropped.
@@ -514,17 +520,35 @@ def handle(request: DesignRequest, *, model: ChatModel, settings: Settings) -> D
 
     stop = threading.Event()
     pool = ThreadPoolExecutor(max_workers=1 + MAX_DESIGN_DRAFT_PARTS, thread_name_prefix="design")
-    try:
-        plan_control = CallControl(stop=stop, deadline=deadline)
-        draft.calls.append((None, plan_control))
+
+    def plan_call(prompt: DesignPrompt) -> tuple[Any, bool]:
+        control = CallControl(stop=stop, deadline=deadline)
+        draft.calls.append((None, control))
         (planned,), _, timed_out = _together(
-            pool,
-            [lambda: shape_plan(request, model.plan_design(prompt=plan_prompt, control=plan_control))],
-            deadline,
-            stop,
+            pool, [lambda: shape_plan(request, model.plan_design(prompt=prompt, control=control))], deadline, stop
         )
+        return planned, timed_out
+
+    try:
+        started = time.monotonic()
+        planned, timed_out = plan_call(plan_prompt)
         if timed_out:
             return draft.timed_out("the plan")
+        took = time.monotonic() - started
+        # A plan with no part and no reason is asked once more
+        # (`design-plan-reasks-once`), under the same deadline and stop, only
+        # while enough of it is left for a re-ask and the parts after it.
+        if (
+            isinstance(planned, OutOfShape)
+            and planned.check == "no_parts"
+            and deadline - time.monotonic() >= PLAN_RE_ASK_ROOM * took
+        ):
+            again = design_prompt.compose_plan(request, again=True)
+            if again.size() > MAX_DESIGN_PROMPT_CHARS:
+                return _too_big(draft, again, "the plan")
+            planned, timed_out = plan_call(again)
+            if timed_out:
+                return draft.timed_out("the plan")
         if isinstance(planned, BaseException):
             return draft.failed(planned, "the plan")
         plan: Plan = planned

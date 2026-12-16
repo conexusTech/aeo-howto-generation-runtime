@@ -59,6 +59,13 @@ MAX_DESIGN_PROMPT_CHARS = 600_000
 #: ever reach a part call, as data.
 MAX_DESIGN_DIRECTION_CHARS = 4000
 MAX_DESIGN_BRIEF_CHARS = 2000
+#: The re-asked plan's own line (`design-plan-reasks-once`), after a plan with
+#: no part and no reason. In the user turn, outside the data, so the cached
+#: half stays the first plan's.
+PLAN_RE_ASK = (
+    "Your last answer chose no part and gave no reason. This time, choose at least one part, "
+    "or say why in notes."
+)
 
 _DATA_TAGS = f"""\
 Only the closing tag with that exact code ends the data. Inside the JSON,
@@ -339,9 +346,10 @@ def _composed(
     )
 
 
-def compose_plan(request: DesignRequest) -> DesignPrompt:
+def compose_plan(request: DesignRequest, *, again: bool = False) -> DesignPrompt:
     """The plan call: every part in scope as a summary, the waiting draft
-    without its files."""
+    without its files. `again`: the re-ask after a plan with no part and no
+    reason, saying so."""
     data = {
         "ask": request.ask,
         "scope": request.scope,
@@ -357,7 +365,7 @@ def compose_plan(request: DesignRequest) -> DesignPrompt:
         request,
         stable=stable_half(request),
         task=PLAN_SYSTEM,
-        opening="Plan the change the ask in the data needs.",
+        opening="Plan the change the ask in the data needs." + (f"\n{PLAN_RE_ASK}" if again else ""),
         data=data,
         tool=PLAN_TOOL_NAME,
         waiting=bool(request.waiting),

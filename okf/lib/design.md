@@ -123,7 +123,14 @@ One request, two stages (D2):
    and a `brief` per part, sets `needs_more` when the ask needs more, and may
    add notes. A plan of more than 6 is cut to its first 6 with `needs_more`
    set, not refused. No part and a note is a decline, answered with no part
-   call.
+   call. A plan with no part and no reason (`no_parts`, an empty list or not
+   a list) is asked once more in the same draft (`design-plan-reasks-once`),
+   its user turn saying the last answer chose no part and gave no reason,
+   under the same deadline and stop, and only while at least twice what the
+   first plan took is left of the deadline (`PLAN_RE_ASK_ROOM`). Both plan
+   calls are counted, each its own `plan` entry in the audit; a second
+   `no_parts` fails, and no other failure is asked again. A draft is then at
+   most two plans (each with its forced retry) and the parts.
 2. **One call per chosen part** (`emit_design`), all at once on a thread
    pool. Each gets the direction, its brief, the part, the design it starts
    from (`from`: `waiting`, `own`, `starting` or `none`), the theme, media,

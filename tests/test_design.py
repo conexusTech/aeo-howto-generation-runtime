@@ -507,6 +507,114 @@ class TestADecline:
         assert [c.call for c in result.audit.calls] == ["plan"]
 
 
+class Plans(FakeChatModel):
+    """Answers each plan call with the next plan in turn, after `delay`
+    seconds; parts as `scripted` does."""
+
+    def __init__(self, *plans: DraftedDesign, delay: float = 0.0, **parts: DraftedDesign | BaseException) -> None:
+        super().__init__(design_parts=dict(parts))
+        self.plans = list(plans)
+        self.delay = delay
+
+    def plan_design(self, *, prompt: design_prompt.DesignPrompt, control: CallControl) -> DraftedDesign:
+        self.design_plan_calls.append(prompt)
+        time.sleep(self.delay)
+        drafted = self.plans.pop(0)
+        control.spent = drafted.usage or DesignUsage()
+        return drafted
+
+
+#: What the re-asked plan spends: its own, so a sum that drops it shows.
+AGAIN_USAGE = DesignUsage(input_tokens=2500, output_tokens=900, cache_read_tokens=28000)
+NO_PARTS = DraftedDesign(answer={"parts": "x"}, tool_called=True, usage=PLAN_USAGE)
+
+
+class TestAPlanWithNoPartAndNoReasonIsAskedAgainOnce:
+    """`design-plan-reasks-once`: a plan with no part and no reason
+    (`no_parts`) is asked again once, inside the same draft, before the
+    person sees "couldn't be made"."""
+
+    @pytest.mark.parametrize("first", [plan_of(), NO_PARTS], ids=["an_empty_list", "not_a_list"])
+    def test_a_plan_with_no_part_and_no_reason_is_asked_again_and_the_draft_is_made(self, first: DraftedDesign) -> None:
+        again = plan_of(planned()).model_copy(update={"usage": AGAIN_USAGE})
+        model = Plans(first, again, **{HERO_ID: designed()})
+        result = run(model)
+        assert isinstance(result, DesignResponse), result
+        assert [p.part for p in result.parts] == ["section"]
+        assert len(model.design_plan_calls) == 2
+        # Both plan calls are counted, and the part's.
+        assert result.usage == PLAN_USAGE + AGAIN_USAGE + PART_USAGE
+        assert [(c.call, c.usage) for c in result.audit.calls] == [
+            ("plan", PLAN_USAGE),
+            ("plan", AGAIN_USAGE),
+            ("part", PART_USAGE),
+        ]
+
+    def test_the_re_ask_says_the_last_answer_chose_no_part_and_gave_no_reason(self) -> None:
+        model = Plans(plan_of(), plan_of(planned()), **{HERO_ID: designed()})
+        assert isinstance(run(model), DesignResponse)
+        first, again = model.design_plan_calls
+        said = "Your last answer chose no part and gave no reason."
+        assert said not in first.user and said in again.user
+        assert design_prompt.PLAN_RE_ASK in again.user
+        assert "choose at least one part, or say why in notes" in design_prompt.PLAN_RE_ASK
+        # Outside the data, as an instruction; the rules and examples unchanged,
+        # so the re-ask reads the cache the first plan wrote.
+        assert design_prompt.PLAN_RE_ASK not in inside(again)
+        assert again.user.index(design_prompt.PLAN_RE_ASK) < again.user.index(f"<data-{again.nonce}>")
+        assert (again.stable, again.volatile.split("\n")[0]) == (first.stable, first.volatile.split("\n")[0])
+
+    def test_a_second_plan_with_no_part_and_no_reason_fails_as_before(self) -> None:
+        model = Plans(plan_of(), NO_PARTS.model_copy(update={"usage": AGAIN_USAGE}))
+        _refusal(model, "no_parts", usage=PLAN_USAGE + AGAIN_USAGE)
+        assert len(model.design_plan_calls) == 2
+        assert model.design_part_calls == []
+
+    def test_no_part_with_a_reason_is_a_decline_and_is_not_asked_again(self) -> None:
+        model = Plans(plan_of(notes=["New pages are made in Meriwether, not in a design."]), plan_of(planned()))
+        result = run(model)
+        assert isinstance(result, DesignResponse)
+        assert (result.parts, result.usage) == ([], PLAN_USAGE)
+        assert len(model.design_plan_calls) == 1
+
+    @pytest.mark.parametrize(
+        "first, check",
+        [
+            (plan_of(planned()).model_copy(update={"stop_reason": "max_tokens"}), "truncated"),
+            (DraftedDesign(answer=None, tool_called=False, usage=PLAN_USAGE), "no_tool_call"),
+            (plan_of(planned(), direction=" "), "no_direction"),
+            (plan_of(planned(brief="")), "invalid_part"),
+        ],
+        ids=["truncated", "no_tool_call", "no_direction", "invalid_part"],
+    )
+    def test_no_other_failure_is_asked_again(self, first: DraftedDesign, check: str) -> None:
+        model = Plans(first, plan_of(planned()))
+        _refusal(model, check)
+        assert len(model.design_plan_calls) == 1
+
+    def test_with_too_little_of_the_deadline_left_it_is_not_asked_again(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # The first plan takes 0.8 s of a 2 s draft: less than twice that is
+        # left, so a re-ask could not fit with its parts after it.
+        monkeypatch.setattr(design, "_deadline", lambda req, settings: time.monotonic() + 2.0)
+        model = Plans(plan_of(), plan_of(planned()), delay=0.8)
+        _refusal(model, "no_parts")
+        assert len(model.design_plan_calls) == 1
+
+    def test_the_re_ask_is_given_the_drafts_deadline_and_stop(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        fixed = time.monotonic() + 100
+        monkeypatch.setattr(design, "_deadline", lambda req, settings: fixed)
+        controls: list[CallControl] = []
+
+        class Seen(Plans):
+            def plan_design(self, *, prompt: design_prompt.DesignPrompt, control: CallControl) -> DraftedDesign:
+                controls.append(control)
+                return super().plan_design(prompt=prompt, control=control)
+
+        assert isinstance(run(Seen(plan_of(), plan_of(planned()), **{HERO_ID: designed()})), DesignResponse)
+        assert [c.deadline for c in controls] == [fixed, fixed]
+        assert controls[0].stop is controls[1].stop
+
+
 class TestThePlansChecks:
     def test_a_truncated_plan(self) -> None:
         plan = plan_of(planned())
@@ -514,10 +622,6 @@ class TestThePlansChecks:
 
     def test_no_tool_call(self) -> None:
         _refusal(scripted(DraftedDesign(answer=None, tool_called=False, usage=PLAN_USAGE)), "no_tool_call")
-
-    def test_no_part_and_no_reason(self) -> None:
-        _refusal(scripted(plan_of()), "no_parts")
-        _refusal(scripted(DraftedDesign(answer={"parts": "x"}, tool_called=True, usage=PLAN_USAGE)), "no_parts")
 
     def test_no_direction(self) -> None:
         _refusal(scripted(plan_of(planned(), direction=" ")), "no_direction")

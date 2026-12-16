@@ -97,3 +97,22 @@ Draft a plan whose first answer is prose, so it is retried with the tool forced,
 - Every request carries `output_config.effort` `medium` and adaptive thinking.
 - Every request's `max_tokens` is the full design allowance (64000), not cut to make room.
 - A request at the default effort, one without the bound on the retry, or a smaller allowance fails the check.
+
+### Check: design-plan-reasks-once
+
+**Requirement:** A plan that comes back with no part and no reason is asked again once, inside the same draft, before the person sees "couldn't be made"
+**Surface:** runtime task `design`; the plan calls a draft makes, the re-asked plan's prompt, and the answer's usage and audit
+**Automated:** `tests/test_design.py::TestAPlanWithNoPartAndNoReasonIsAskedAgainOnce::test_a_plan_with_no_part_and_no_reason_is_asked_again_and_the_draft_is_made`, `tests/test_design.py::TestAPlanWithNoPartAndNoReasonIsAskedAgainOnce::test_the_re_ask_says_the_last_answer_chose_no_part_and_gave_no_reason`, `tests/test_design.py::TestAPlanWithNoPartAndNoReasonIsAskedAgainOnce::test_a_second_plan_with_no_part_and_no_reason_fails_as_before`, `tests/test_design.py::TestAPlanWithNoPartAndNoReasonIsAskedAgainOnce::test_no_part_with_a_reason_is_a_decline_and_is_not_asked_again`, `tests/test_design.py::TestAPlanWithNoPartAndNoReasonIsAskedAgainOnce::test_no_other_failure_is_asked_again`, `tests/test_design.py::TestAPlanWithNoPartAndNoReasonIsAskedAgainOnce::test_with_too_little_of_the_deadline_left_it_is_not_asked_again`, `tests/test_design.py::TestAPlanWithNoPartAndNoReasonIsAskedAgainOnce::test_the_re_ask_is_given_the_drafts_deadline_and_stop`
+
+**Do**
+
+Draft with a plan that comes back with an empty list of parts and no notes, then with parts; then with a plan whose parts are not a list, then with parts; then with two empty plans; then with an empty plan carrying a note; then with an empty plan that took more than a third of the draft's deadline.
+
+**Expect**
+
+- The first two drafts are made, each after exactly two plan calls, and the usage and the audit count both plan calls and the part's.
+- The second plan call's prompt says, outside the data, "Your last answer chose no part and gave no reason. This time, choose at least one part, or say why in notes."; the first's does not.
+- Two empty plans fail `MODEL_OUTPUT_INVALID` with cause `no_parts` and the usage of both calls; no part is called.
+- The empty plan with a note is a decline after one plan call; a truncated plan, one with no tool call, no direction or a part out of shape fails after one plan call.
+- The slow empty plan fails `no_parts` after one plan call.
+- A re-ask on a decline, a second re-ask, a re-ask that ignores the deadline or one whose usage is dropped fails the check.
