@@ -70,10 +70,13 @@ by its `section_id`, or a new Custom code section by `new_section`
   as **whole words** (`ree ship` is no part of `free shipping`; a stop beside
   a word is no part of it), whitespace aside (case counts), or when the
   waiting draft of the same
-  section already does (it came from an earlier ask), or when it is
-  exactly the `path` of a page in `site_links`, a link to the site's own page
-  (design-5; any other path, a cased or trailing-slash variant, an outside
-  address or a phone link is dropped). Any other text is
+  section already does (it came from an earlier ask). A value starting
+  with `/` is a page address and is kept only when it is exactly the `path`
+  of a page in `site_links` (design-5), never because the ask or the
+  waiting draft holds it (D-39: the gateway accepts a page link only to a
+  live page); any other path, a cased or trailing-slash variant, is
+  dropped, while an outside address the ask or the waiting draft holds is
+  kept by the whole-word rule. Any other text is
   dropped, so its field starts empty and shows its placeholder; an entry
   left with nothing goes, and so does a list left with no entry. Media
   stays. Each new section that lost a value gets a runtime note, `The new

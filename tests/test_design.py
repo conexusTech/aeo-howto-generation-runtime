@@ -1294,7 +1294,7 @@ LINK_ASK = "Add a section inviting people to get in touch."
 
 def _linked(content: dict[str, Any], **overrides: Any) -> DesignResponse:
     model = scripted(plan_of(new_planned("invite")), **{"new:invite": designed(content=content)})
-    result = run(model, ask=LINK_ASK, **overrides)
+    result = run(model, **({"ask": LINK_ASK} | overrides))
     assert isinstance(result, DesignResponse), result
     return result
 
@@ -1408,3 +1408,31 @@ class TestALinkToAPageOfTheSite:
         result = _linked({"cta": "/contact", "title": "get in touch"})
         assert _content(result) == {"title": "get in touch"}
         assert result.notes == ['The new section "Invite" starts with 1 empty field: a draft keeps only words from the ask.']
+
+    # D-39 final rule: a page address (a value starting with "/") is kept only
+    # when it is a listed page, never because the ask or the waiting draft
+    # holds it as words; the gateway refuses any other at the check.
+    CALENDLY = "https://calendly.com/ridgeline/about"
+
+    def _waiting(self, **content: Any) -> dict[str, Any]:
+        waiting = new_draft("invite")
+        waiting["new_section"]["content"] = content
+        return waiting
+
+    def test_a_page_address_the_waiting_draft_holds_is_dropped_when_it_is_no_listed_page(self) -> None:
+        waiting = self._waiting(cta="/about", book=self.CALENDLY)
+        content = {"cta": "/about", "book": self.CALENDLY, "home": "/contact"}
+        result = _linked(content, site_links=SITE_LINKS, waiting=[waiting])
+        assert _content(result) == {"book": self.CALENDLY, "home": "/contact"}
+        assert result.notes == ['The new section "Invite" starts with 1 empty field: a draft keeps only words from the ask.']
+
+    def test_a_page_address_the_ask_types_is_dropped_when_it_is_no_listed_page(self) -> None:
+        ask = f"Add a section with a button to /about and one to {self.CALENDLY}."
+        content = {"cta": "/about", "book": self.CALENDLY, "home": "/contact"}
+        result = _linked(content, ask=ask, site_links=SITE_LINKS)
+        assert _content(result) == {"book": self.CALENDLY, "home": "/contact"}
+
+    def test_an_outside_link_the_waiting_draft_holds_is_kept_without_site_links(self) -> None:
+        result = _linked({"book": self.CALENDLY}, waiting=[self._waiting(book=self.CALENDLY)])
+        assert _content(result) == {"book": self.CALENDLY}
+        assert result.notes == []

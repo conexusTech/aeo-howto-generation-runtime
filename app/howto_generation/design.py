@@ -359,8 +359,10 @@ def kept_from_the_ask(request: DesignRequest, part: DesignPartDraft) -> tuple[De
     a text value is kept when the ask holds it as whole words, whitespace
     aside (`_words`), or when the
     waiting draft of the same section already does (it came from an earlier
-    ask), or when it is exactly the path of a page in `site_links` (a link to
-    the site's own page, design-5). Anything else is dropped, so the field starts empty and shows its
+    ask). A value starting with `/` is a page address and is kept only when
+    it is exactly the path of a page in `site_links` (design-5), never
+    because the ask or the waiting draft holds it (D-39: the gateway accepts
+    a page link only to a live page). Anything else is dropped, so the field starts empty and shows its
     placeholder; an entry left with nothing goes, and so does a list left
     with no entry. Media stays. Returns the part and how many values went."""
     new = part.new_section
@@ -377,7 +379,7 @@ def kept_from_the_ask(request: DesignRequest, part: DesignPartDraft) -> tuple[De
 
     def keep(value: Any) -> bool:
         nonlocal dropped
-        if isinstance(value, str) and value not in pages and _words(value) not in given:
+        if isinstance(value, str) and (value not in pages if value.startswith("/") else _words(value) not in given):
             dropped += 1
             return False
         return True
