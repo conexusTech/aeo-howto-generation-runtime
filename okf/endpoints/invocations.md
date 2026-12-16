@@ -88,7 +88,7 @@ Request: `task`, `subject` (`section` / `entry`; `section` when absent),
 `kind` text / rich_text / list, `item_fields[]`, `required`, `source` generated /
 brand, `generated` when absent, and for a list `min_items` (≥ 0) and `max_items`
 (≥ 1), each absent when the template sets none; an item field has the same parts, and may itself
-be a `list` with its own `item_fields`, one level only, and `same_count_as`, the name
+be a `list` with its own `item_fields`, one level only, and that list alone may carry `same_count_as`, the name
 of another top-level list whose item count it must equal in every item (a
 comparison row's cells, one per column); `variant`, the section's variant
 name, absent for an entry and from an older gateway; `links[]` of

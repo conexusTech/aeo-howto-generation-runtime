@@ -226,8 +226,19 @@ class TestOneCellPerColumn:
             "item 1's cells has 2 items; the template needs 3, one per item of columns"
         )
 
-    def test_rows_are_not_checked_against_columns_nobody_wrote(self) -> None:
+    def test_rows_go_when_the_columns_asked_for_were_left_out(self) -> None:
+        # Before the rows went with their columns, these rows were kept unchecked.
         result = draft(comparison(), answer(rows(["Yes", "No", "Maybe"])))
+        assert "columns" not in result.fields and "rows" not in result.fields
+        assert result.refused["rows"].endswith("which was not kept")
+
+    def test_rows_are_not_checked_against_columns_a_person_deleted(self) -> None:
+        result = draft(
+            comparison(),
+            answer(rows(["Yes", "No", "Maybe"])),
+            current_fields={},
+            generated_baseline={"columns": [{"label": "A"}, {"label": "B"}]},
+        )
         assert "columns" not in result.fields and "rows" in result.fields
 
     def test_the_tick_is_never_drafted(self) -> None:
@@ -249,6 +260,60 @@ class TestOneCellPerColumn:
         template["fields"][5]["item_fields"][1]["same_count_as"] = target
         with pytest.raises(ValueError):
             SectionCopyRequest.model_validate(payload(template=template))
+
+    @pytest.mark.parametrize(
+        "where",
+        ["on a text item field", "inside the cells"],
+    )
+    def test_a_count_is_carried_only_by_a_list_at_the_first_level(self, where: str) -> None:
+        template = comparison(counted=False)
+        row_fields = template["fields"][5]["item_fields"]
+        target = row_fields[0] if where == "on a text item field" else row_fields[1]["item_fields"][0]
+        target["same_count_as"] = "columns"
+        with pytest.raises(ValueError):
+            SectionCopyRequest.model_validate(payload(template=template))
+
+
+class TestRowsGoWithTheirColumns:
+    """The columns were asked for and not kept: rows counted against them would
+    be checked against nothing, so they are refused too, saying why."""
+
+    def test_columns_holding_another_business_s_name_take_the_rows_with_them(self) -> None:
+        result = draft(
+            comparison("Us vs typical"),
+            answer(columns("Ridgeline", "Typical shop"), rows(["36 months", "12 months"])),
+            avoid_terms=["Ridgeline"],
+        )
+        assert "another business" in result.refused["columns"]
+        assert "columns" not in result.fields and "rows" not in result.fields
+        assert result.refused["rows"] == (
+            "each item's cells count one per item of columns, which was not kept"
+        )
+
+    def test_columns_refused_as_too_few_take_the_rows_with_them(self) -> None:
+        result = draft(
+            comparison("Us vs typical"),
+            answer(columns("Ironwood"), rows(["36 months", "12 months"])),
+        )
+        assert "columns" in result.refused and "rows" not in result.fields
+        assert result.refused["rows"].endswith("which was not kept")
+
+    def test_CONTROL_kept_columns_keep_their_rows(self) -> None:
+        result = draft(
+            comparison("Us vs typical"),
+            answer(columns("Ironwood", "Typical shop"), rows(["36 months", "12 months"])),
+            avoid_terms=["Ridgeline"],
+        )
+        assert set(result.fields) >= {"columns", "rows"}
+        assert not {"columns", "rows"} & set(result.refused)
+
+    def test_CONTROL_without_a_count_the_rows_stand_alone(self) -> None:
+        result = draft(
+            comparison("Us vs typical", counted=False),
+            answer(columns("Ridgeline", "Typical shop"), rows(["36 months", "12 months"])),
+            avoid_terms=["Ridgeline"],
+        )
+        assert "columns" in result.refused and "rows" in result.fields
 
 
 class TestNoNewFieldNoChange:

@@ -403,6 +403,12 @@ def _check_item_fields(
     if len(names) != len(set(names)):
         raise ValueError(f"item field names of {path!r} must be unique")
     for item in item_fields:
+        # Only a list counts; at the second level none is, as no list is allowed there.
+        if item.same_count_as is not None and item.kind != "list":
+            raise ValueError(
+                f"{path}.{item.name} may count as another list only when it is a "
+                "list directly inside a list item"
+            )
         if item.kind != "list":
             if item.item_fields:
                 raise ValueError(

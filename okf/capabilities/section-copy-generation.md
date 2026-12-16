@@ -269,6 +269,7 @@ Related: [the pipeline](/lib/section-copy.md) · [slot resolution](/lib/slot-res
 - THEN every FAQ group comes back with its questions and answers, and a group with a heading but no questions is refused, never offered
 - AND the comparison table's prompt names its variant and what its columns are: for "Us vs typical" the business first, by name, then typical other businesses, never a named one; for "Plans" the business's own plans; in both, a row's label is never a column
 - AND the prompt says each row takes exactly one cell per column, in order, none left empty, and a row with a cell more or fewer than the drafted columns, or a person's kept columns, refuses the rows whole, with the row named, never cut or padded
+- AND when the columns were asked for and not kept (left out, too few, or refused for what they hold), the rows go too, with a reason saying their columns were not kept
 - AND a cell's tick is never drafted: the live tick is left as it is
 - AND a section with no variant and no cell rule sent is drafted exactly as before
 
