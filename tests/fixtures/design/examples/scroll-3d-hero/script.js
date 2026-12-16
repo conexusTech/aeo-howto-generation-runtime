@@ -3,7 +3,7 @@ import '@google/model-viewer';
 /**
  * Once loaded, the view turns round the product model as the page scrolls the
  * section up or down the screen, half a turn each way, and the model turns
- * slowly on its own, like a turntable: that plays for more than five seconds, so it has a pause button,
+ * slowly on its own, like a turntable: that plays by itself with no end, so it has a pause button,
  * shown when the turntable starts. With reduced motion it stays still, facing
  * front, and nothing starts.
  */

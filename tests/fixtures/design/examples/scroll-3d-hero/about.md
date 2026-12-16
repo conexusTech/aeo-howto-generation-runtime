@@ -34,7 +34,7 @@ nothing has turned it: before it loads, and with reduced motion.
   redrawing), and holds no address. It returns early if the model has no file, so the still stays.
 - **Reduced motion.** When `reducedMotion` is true the script starts nothing: the model stays as the
   HTML set it, still and facing front, with no turntable and no pause button.
-- **The pause control.** The turntable plays by itself for more than five seconds, so it has a
+- **The pause control.** The turntable plays by itself with no end, so it has a
   visible button that stops and restarts it. The button is in the HTML, `hidden`, and shown only
   when the turntable starts, once the model has loaded, so it never appears where nothing moves. The scroll turning stops when
   scrolling stops, so it needs no pause.

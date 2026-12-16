@@ -236,8 +236,17 @@ export default function (root, { reducedMotion }) {
 - **Reduced motion gets a still form.** When `reducedMotion` is true, show the final state and start
   nothing. Write CSS motion inside `@media (prefers-reduced-motion: no-preference)`, never cancel it
   afterwards.
-- **Motion that plays by itself for more than five seconds has a visible pause button,** whatever the
-  setting.
+- **Motion that plays by itself has a visible pause button,** whatever the setting: an endless
+  animation (`infinite`, gsap `repeat: -1`, `iterations: Infinity`, an SVG animation repeated
+  `indefinite`), `autoplay` with no `controls`, `auto-rotate`, `<marquee>`, `setInterval` or a
+  timeout that sets itself again, `setAnimationLoop`, or a frame that asks for the next one with no
+  end. Put a `<button>` in the HTML whose `aria-label` (or, without one, its words) starts with Pause,
+  and make it stop the motion: a design without one is refused. Motion a visitor starts (on hover or
+  focus, or in a click listener) and a loop that stops at a count in its own function (`if (p < 1)`
+  around the next frame, or `if (p >= 1) return;` before it) need none. An animation paused in CSS
+  needs one once anything but a visitor's action sets it running, and an endless animation the script
+  writes onto a style (`style.animation`, `setProperty`, `cssText`, `setAttribute('style', …)`) is
+  motion like any other.
 - **Nothing flashes more than three times a second.**
 - Scroll-driven motion stops when scrolling stops, and needs no pause.
 - **Scroll progress is clamped, never wrapped.** Turn the scroll into a progress from 0 to 1 with
