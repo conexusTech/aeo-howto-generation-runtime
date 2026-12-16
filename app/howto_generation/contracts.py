@@ -365,6 +365,10 @@ class SectionItemField(BaseModel):
     #: allows (its `minItems` / `maxItems`). Absent from an older gateway.
     min_items: int | None = Field(default=None, ge=0)
     max_items: int | None = Field(default=None, ge=1)
+    #: Only for a list inside a list item: the name of another of the
+    #: template's lists whose item count this one's must equal in every item —
+    #: a comparison row's cells, one per column. Absent from an older gateway.
+    same_count_as: str | None = None
 
 
 class SectionTemplateField(BaseModel):
@@ -460,6 +464,9 @@ class SectionTemplate(BaseModel):
     links: list[SectionLink] = Field(default_factory=list)
     #: What the section lists, when it lists something. Absent from an older gateway.
     shows: SectionShows | None = None
+    #: The section's variant, by its name in the template set ("Us vs typical").
+    #: Absent from an older gateway, and for an entry.
+    variant: str | None = None
 
     @model_validator(mode="after")
     def _field_names_are_unique(self) -> SectionTemplate:
@@ -469,9 +476,18 @@ class SectionTemplate(BaseModel):
         names = [f.name for f in self.fields]
         if len(names) != len(set(names)):
             raise ValueError("template field names must be unique")
+        lists = {f.name for f in self.fields if f.kind == "list"}
         for field in self.fields:
             if field.kind == "list":
                 _check_item_fields(field.name, field.item_fields, nested=False)
+                for item in field.item_fields:
+                    if item.same_count_as is not None and (
+                        item.same_count_as == field.name or item.same_count_as not in lists
+                    ):
+                        raise ValueError(
+                            f"{field.name}.{item.name} must count as another list "
+                            f"of the template, not {item.same_count_as!r}"
+                        )
             elif field.item_fields:
                 raise ValueError(
                     f"{field.name!r} declares item_fields but is not a list"

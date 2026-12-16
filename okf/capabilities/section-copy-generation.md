@@ -259,3 +259,15 @@ Related: [the pipeline](/lib/section-copy.md) · [slot resolution](/lib/slot-res
 - AND a request with no such details is drafted exactly as before, and one with more than 80, or one longer than 255 characters, is a typed refusal
 
 **Checked by:** scg-no-template-facts
+
+#### Scenario: FAQ drafts write questions and answers, and comparison tables follow their variant and fill their cells
+
+- GIVEN an FAQ groups section, and a comparison table section in its "Us vs typical" or "Plans" variant, whose rows take one cell per column
+- WHEN each is drafted
+- THEN every FAQ group comes back with its questions and answers, and a group with a heading but no questions is refused, never offered
+- AND the comparison table's prompt names its variant and what its columns are: for "Us vs typical" the business first, by name, then typical other businesses, never a named one; for "Plans" the business's own plans; in both, a row's label is never a column
+- AND the prompt says each row takes exactly one cell per column, in order, none left empty, and a row with a cell more or fewer than the drafted columns, or a person's kept columns, refuses the rows whole, with the row named, never cut or padded
+- AND a cell's tick is never drafted: the live tick is left as it is
+- AND a section with no variant and no cell rule sent is drafted exactly as before
+
+**Checked by:** scg-nested-lists-filled

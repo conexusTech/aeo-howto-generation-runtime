@@ -297,6 +297,26 @@ offers a list publishing would refuse, and a short one comes back refused
 rather than topped up — inventing a question is not ours to do. The local stub
 pads each list to its least and cuts it to its most. Absent counts: as before.
 
+**Variants and one cell per column** (`copy-drafts-fill-nested-lists`,
+2026-12-17). The Ironwood showcase's comparison table came back generic for its
+"Us vs typical" variant: no variant reached the prompt. The template now
+carries `variant`; the prompt names it under THE SECTION (`Its variant: Us vs
+typical.`) and, for the two comparison-table variants, says what the columns
+are and that a row's label is never a column (a real draft had made the label
+a column and repeated it as cell 1). Any other variant is named alone. A list
+inside an item may carry `same_count_as` (the gateway reads it from the
+template's cells == columns `anyOf`): the field line adds `exactly one per item
+of columns, in its order, none left empty`, and after the re-ask the whole
+top-level list is refused when any item's count differs (`item 2's cells has 3
+items; the template needs 2, one per item of columns`), counted against the
+drafted columns or a person's preserved ones, unchecked when neither exists.
+Refused, never cut or padded — either puts words under the wrong column, and an
+empty cell dropped by the allowlist used to shift the rest left — and never
+re-asked: the re-ask is for a required field left out. A cell's tick (`check`)
+is never sent and never drafted; the live tick stays. The FAQ's nested
+questions were drafted and kept all along; the portal's review hid them.
+Absent `variant` and `same_count_as`: the prompt is byte for byte as before.
+
 A link on a label inside a nested list is not placed in the prompt: links are
 matched to top-level fields and first-level item fields only.
 

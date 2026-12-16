@@ -449,6 +449,23 @@ def _place_links(
     return list(placed.values())
 
 
+_ROW_LABEL = " A row's label names what is compared and is never a column."
+
+#: What a variant asks of the copy, by template key and variant name, for the
+#: variants that change what the copy says (`copy-drafts-fill-nested-lists`).
+#: Any other variant is named alone: most are a layout, which the copy ignores.
+_VARIANT_MEANINGS: dict[tuple[str, str], str] = {
+    ("comparison_table", "Us vs typical"): (
+        "The first column is this business, by name; each other column is a "
+        "typical other business of its kind, never a named one." + _ROW_LABEL
+    ),
+    ("comparison_table", "Plans"): (
+        "Each column is one of this business's own plans or options, named as "
+        "THE BUSINESS names it; never invent one." + _ROW_LABEL
+    ),
+}
+
+
 def _list_text(spec: SectionTemplateField | SectionItemField) -> str:
     """`a list of at least 3 and at most 15 items`, or as much of it as the
     template says; `a list of items` when it says nothing."""
@@ -488,8 +505,15 @@ def _item_lines(
         origin = _FROM_BRAND if item_brand and not brand else ""
         if item.kind == "list":
             need = "required" if item.required else "optional"
+            per = (
+                f", exactly one per item of {_safe_name(item.same_count_as)}, in its order, "
+                "none left empty"
+                if item.same_count_as
+                else ""
+            )
             lines.append(
-                f"{indent}- {_safe_name(item.name)}: {_list_text(item)}, {need}{origin}. Each item has:"
+                f"{indent}- {_safe_name(item.name)}: {_list_text(item)}, {need}{origin}{per}. "
+                "Each item has:"
             )
             lines.extend(
                 _item_lines(
@@ -786,6 +810,12 @@ def compose(
         )
     else:
         task.append(f"\nTHE SECTION: {_safe_name(request.template.name)}")
+    if request.template.variant is not None:
+        meaning = _VARIANT_MEANINGS.get((request.template.key, request.template.variant))
+        task.append(
+            f"Its variant: {_safe_name(request.template.variant)}."
+            + (f" {meaning}" if meaning else "")
+        )
     task.append("Write these fields:")
     for spec in fields_to_draft:
         task.extend(_field_line(spec, placed, has_brand=bool(shown_brand)))

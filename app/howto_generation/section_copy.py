@@ -286,6 +286,39 @@ def _normalize_items(
     return items, problem
 
 
+def uneven_counts(
+    fields: dict[str, Any],
+    specs: list[SectionTemplateField],
+    lists: dict[str, Any],
+) -> dict[str, str]:
+    """A list refused whole when, in any item, a list inside it does not hold
+    exactly as many items as the template list it counts as (`same_count_as`)
+    holds in `lists`: a comparison row's cells, one per column. Never cut or
+    padded, which would put words under the wrong column; not checked when
+    that list was not written."""
+    refused: dict[str, str] = {}
+    for spec in specs:
+        value = fields.get(spec.name)
+        if spec.kind != "list" or not isinstance(value, list):
+            continue
+        for inner in spec.item_fields:
+            target = lists.get(inner.same_count_as) if inner.same_count_as else None
+            if not isinstance(target, list):
+                continue
+            for n, item in enumerate(value, start=1):
+                got = len(item.get(inner.name) or []) if isinstance(item, dict) else 0
+                if got != len(target):
+                    noun = "item" if got == 1 else "items"
+                    refused[spec.name] = (
+                        f"item {n}'s {inner.name} has {got} {noun}; the template needs "
+                        f"{len(target)}, one per item of {inner.same_count_as}"
+                    )
+                    break
+            if spec.name in refused:
+                break
+    return refused
+
+
 def normalize(
     drafted: DraftedSectionCopy,
     *,
@@ -674,6 +707,13 @@ def handle(
         if refused.get(spec.name) == _NOT_DRAFTED:
             refused[spec.name] = REQUIRED_LEFT_OUT
     refused.update(refused_up_front)
+    current = request.current_fields or {}
+    # A person's preserved list counts as written: their columns set the count.
+    counted = {**{n: current[n] for n in preserved if n in current}, **fields}
+    for name, reason in uneven_counts(fields, to_draft, counted).items():
+        fields.pop(name, None)
+        notes.pop(name, None)
+        refused[name] = reason
 
     sources = [*composition.source_texts, *edited_texts(request, edited)]
     for name, reason in post_check(
@@ -703,7 +743,6 @@ def handle(
     # The person's fields go back word for word — a deep copy of exactly what
     # was sent, never re-flowed. Includes an edited field the template no
     # longer declares: dropping it would lose a person's words silently.
-    current = request.current_fields or {}
     for name in preserved:
         # A field the person DELETED stays deleted: it is preserved by being
         # absent, not by a value.

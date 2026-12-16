@@ -396,3 +396,23 @@ Draft the services hero with `avoid_terms` `Ridgeline Roofing`, `Ridgeline`, `CÃ
 - With no terms, or an empty list, the prompt's sha256 equals the one pinned from before the field existed.
 - 80 terms of 255 characters parse; every other send in the last set is `INVALID_REQUEST`.
 - A term let through, a term refusing a longer word, a term counted as a source, or a prompt changed without terms, fails the check.
+
+---
+
+### Check: scg-nested-lists-filled
+
+**Requirement:** FAQ drafts write questions and answers, and comparison tables follow their variant and fill their cells
+**Surface:** Section copy task
+**Automated:** `tests/test_section_nested_lists.py::TestFaqGroupsKeepTheirQuestions`, `tests/test_section_nested_lists.py::TestTheVariantReachesThePrompt`, `tests/test_section_nested_lists.py::TestOneCellPerColumn`, `tests/test_section_nested_lists.py::TestNoNewFieldNoChange`
+
+**Do**
+
+With template set 2.3.0's FAQ groups and comparison table, flattened as the gateway sends them: draft FAQ groups with three groups of four questions, then with headings alone. Draft the comparison table with `variant` "Us vs typical", "Plans", and FAQ groups with "Two columns" and with a variant holding a line break and a fence marker; read each prompt. With the cells list carrying `same_count_as: columns`, draft two columns with rows of two cells; two columns with a row of three; three columns with a row whose middle cell is empty; a person's three kept columns with rows of three, then of two; rows with no columns written; a cell carrying a tick. Send `same_count_as` naming its own list, a text field and nothing. Read both prompts with neither new field sent.
+
+**Expect**
+
+- The groups come back with every question and answer; headings alone refuse the groups with `item 1 is missing its required items`.
+- Each comparison variant is named under THE SECTION with its meaning and the line that a row's label is never a column; "Two columns" is named alone; the unsafe variant is one line with the marker stripped.
+- The cells line says `exactly one per item of columns, in its order, none left empty`. Rows matching the columns are kept; the three-cell row refuses the rows with `item 2's cells has 3 items; the template needs 2, one per item of columns` while the columns stay; the empty middle cell refuses them with `has 2 items; the template needs 3`; the person's columns set the count both ways; rows with no columns are kept; the tick never comes back.
+- Each bad `same_count_as` is a typed refusal. With neither field sent, each prompt's sha256 equals the one pinned from before the fields existed, and three cells under two columns are kept as before.
+- A row cut, padded or kept against the columns, a variant missing from the prompt, a tick drafted, or a prompt changed without the fields, fails the check.
