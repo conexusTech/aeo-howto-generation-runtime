@@ -401,7 +401,8 @@ def post_check(
     sources: Iterable[str],
     brand_sources: Iterable[str] = (),
 ) -> dict[str, str]:
-    """TR-1 and TR-2, and the competitor rule, over every drafted field and
+    """TR-1 and TR-2, the competitor rule and another business's details
+    (`request.avoid_terms`), over every drafted field and
     every list item's fields, a list inside an item included.
 
     `sources` is every text a number may come from: what the prompt showed
@@ -426,6 +427,7 @@ def post_check(
             listed=listed,
             sourced=brand_sourced if brand else sourced,
             competitors=competitors,
+            avoid_terms=request.avoid_terms,
         )
 
     refused: dict[str, str] = {}

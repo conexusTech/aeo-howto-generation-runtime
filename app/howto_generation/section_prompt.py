@@ -751,6 +751,17 @@ def compose(
             input_ids.add(rid)
             data.append(f"- [{rid}] {shown(reason, MAX_REJECTION_CHARS)}")
 
+    # --- another business's details: data, never a source and never an id --
+    # Not through `shown`: a placeholder's "since 2004" must not license the
+    # year it names. Absent, the prompt is byte for byte what it was before.
+    avoid = [_one_line(t) for t in request.avoid_terms if t.strip()]
+    if avoid:
+        data.append(
+            "\nANOTHER BUSINESS'S DETAILS (they came with the template this site "
+            "started from and belong to another business: never write them, in any field):"
+        )
+        data.extend(f"- {term}" for term in avoid)
+
     facts_block = _facts_block(facts)
     fact_lines = [line for line in facts_block.splitlines() if line.strip()]
     sources.extend(fact_lines)

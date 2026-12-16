@@ -597,6 +597,26 @@ def competitor_named(text: str, competitors: Iterable[str]) -> str | None:
     return None
 
 
+def _without_accents(text: str) -> str:
+    return "".join(
+        ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch)
+    )
+
+
+def avoid_term_held(text: str, terms: Iterable[str]) -> str | None:
+    """The first of another business's details `text` holds, or None.
+
+    As `competitor_named`, a whole word or phrase in any case, and with accents
+    left off on both sides: `Côte Street` is in `cote street` and `CÔTE
+    STREET`, and `Ridgeline` is in `Ridgeline's` but not in `Ridgelines`.
+    """
+    plain = _without_accents(text)
+    for term in terms:
+        if competitor_named(plain, [_without_accents(term)]) is not None:
+            return term
+    return None
+
+
 def refusal_reason(
     text: str,
     *,
@@ -604,11 +624,19 @@ def refusal_reason(
     listed: set[str],
     sourced: SourcedNumbers,
     competitors: Iterable[str] = (),
+    avoid_terms: Iterable[str] = (),
 ) -> str | None:
     """Why this text cannot be returned, or None when it can.
 
-    The first finding wins; one reason is enough to remove the field.
+    The first finding wins; one reason is enough to remove the field. Another
+    business's detail is looked for first, so its reason is the one named.
     """
+    held = avoid_term_held(text, avoid_terms)
+    if held is not None:
+        return (
+            f'holds "{_quote(held)}", another business\'s detail from the template '
+            "this site started from"
+        )
     for finding in find_prices(text):
         if not prices_allowed:
             return (

@@ -248,3 +248,14 @@ Related: [the pipeline](/lib/section-copy.md) · [slot resolution](/lib/slot-res
 - AND an optional field left out is reported without asking again, and the prompt names every required field except a brand field, which the brand rule leaves out when the record does not hold it
 
 **Checked by:** scg-required-fields-filled
+
+#### Scenario: A draft never carries the template's placeholder facts into a new business's copy
+
+- GIVEN a site started from a library template saved from another business, whose words for that business (its name, a street, a number, a year) the gateway sends as another business's details
+- WHEN a section or entry is drafted
+- THEN those details are listed in the prompt, inside the data, as another business's to be never written, and none of them licenses a number or a claim
+- AND a drafted field holding one, as a whole word or phrase in any case and with or without its accents (`Ridgeline` in "Ridgeline's crews", not in "Ridgelines"), is refused with a reason naming it and never kept, a list whole when one item holds it
+- AND the refused field is not asked for again, and a person's own preserved words are never refused for one
+- AND a request with no such details is drafted exactly as before, and one with more than 80, or one longer than 255 characters, is a typed refusal
+
+**Checked by:** scg-no-template-facts

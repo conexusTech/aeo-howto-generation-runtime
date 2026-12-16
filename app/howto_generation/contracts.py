@@ -581,6 +581,12 @@ class SectionCorpusDraft(BaseModel):
     text: str
 
 
+#: The gateway's caps on a site's template terms (`SOURCE_TERMS_MAX`,
+#: `SOURCE_TERM_MAX_LENGTH`).
+MAX_AVOID_TERMS = 80
+MAX_AVOID_TERM_CHARS = 255
+
+
 class SectionCopyRequest(BaseModel):
     model_config = _INBOUND
 
@@ -619,6 +625,16 @@ class SectionCopyRequest(BaseModel):
     #: Why a person rejected earlier drafts of this section or entry, newest
     #: first. The gateway sends at most three; the prompt shows at most three.
     rejected: list[RejectedDraft] = Field(default_factory=list)
+    #: Another business's details: the words naming the business the site's
+    #: library template was saved from (its name, streets, number, year), as
+    #: the site keeps them (`copy-drafts-ignore-template-facts`). Listed in the
+    #: prompt as never to be written, and a drafted field holding one is
+    #: refused. Bounded at the gateway's own caps (80 terms, 255 characters
+    #: each), and refused rather than cut: a cut term would stop matching
+    #: what it names, and a dropped one would stop being checked.
+    avoid_terms: list[Annotated[str, Field(min_length=1, max_length=MAX_AVOID_TERM_CHARS)]] = Field(
+        default_factory=list, max_length=MAX_AVOID_TERMS
+    )
 
     corpus: list[SectionCorpusDraft] = Field(default_factory=list)
 

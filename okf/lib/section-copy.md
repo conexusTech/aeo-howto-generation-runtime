@@ -210,6 +210,16 @@ so a gateway that omits them gets the earlier prompt.
   are the person's words as much as an edited field is, so they **are** sources
   for a phone, address, hours or licence number and for a claim; they never make
   a price listed, because only the price list does.
+- **`avoid_terms`** (`copy-drafts-ignore-template-facts`): another business's
+  details, the words naming the business the site's library template was saved
+  from. At most 80, each 1 to 255 characters, refused rather than cut. Shown one
+  line each, blanks skipped, inside the data fence under ANOTHER BUSINESS'S
+  DETAILS, with no id and **never** a source, so a placeholder's "since 2004"
+  licenses nothing. The post-checks refuse a drafted field holding one, first of
+  every check, as a whole word or phrase in any case with accents left off on
+  both sides. A refused field is not asked for again: the re-ask is for a field
+  the model left out, and asking again from the same inputs buys the same leak.
+  Absent or empty, the prompt is byte for byte what it was before.
 
 ## Copy sources and lists inside list items
 

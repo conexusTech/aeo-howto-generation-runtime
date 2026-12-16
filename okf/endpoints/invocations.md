@@ -101,7 +101,9 @@ true for a section drawn on every store's own page; empty when absent),
 fact name to a string, number or list of them, keys in a stable sorted order;
 empty when absent or null), `current_fields`, `generated_baseline`,
 `edit_policy`, `rejected[]` (`reason`, `at`; newest first, at most three shown;
-empty when absent), `corpus[]` (`draft_id`, `organization_id`, `text`). For an
+empty when absent), `avoid_terms[]` (another business's details from the site's
+template, never to be written: at most 80, each 1 to 255 characters, refused
+over either; empty when absent), `corpus[]` (`draft_id`, `organization_id`, `text`). For an
 entry, `template` is the collection's entry schema and `page` the entry's own.
 
 A list field's value in `fields` is a list of items, each a name to a string or,
