@@ -1,7 +1,7 @@
 ---
 type: Service Module
 title: Design
-description: The seventh task on POST /invocations. The designs one plain-words ask for a Meriwether site needs (layout, header, footer, a section, a new Custom code section), at most six parts per draft, planned in one call and drafted in parallel, against the design rules and worked examples the gateway sends, with the ask and every site value as nonce-tagged data, checked here for shape and scope only, every design rule left to the gateway's check.
+description: The seventh task on POST /invocations. The designs one plain-words ask for a Meriwether site needs (layout, header, footer, a section, a new Custom code section), at most six parts per draft, planned in one call (asked once more when it chooses no part and gives no reason) and drafted in parallel, against the design rules and worked examples the gateway sends, with the ask and every site value as nonce-tagged data, checked here for shape and scope only, every design rule left to the gateway's check.
 resource: app/howto_generation/design.py
 tags: [meriwether-sites, design, prompt-injection, shape-checks, streaming]
 timestamp: 2026-12-12
@@ -15,7 +15,8 @@ half of design drafting (Phase MS-4, `design-drafting`). The gateway
 part that comes back, redrafts the failing parts once with the check's reasons,
 and keeps the draft for review. The pattern is the
 [review reply](/lib/review-reply.md)'s (compose, an emit-tool call, shape
-checks, audit), run as one plan call and then up to six part calls at once,
+checks, audit), run as one plan call (two when the first chooses no part and
+gives no reason) and then up to six part calls at once,
 each streamed like an [article](/lib/generation-pipeline.md)'s.
 
 ## The wire contract
@@ -116,7 +117,7 @@ for input nobody saw reported; see the model calls, below). The gateway records 
 
 One request, two stages (D2):
 
-1. **The plan**, one call (`emit_design_plan`). It sees every part as a
+1. **The plan**, one call (`emit_design_plan`), two at most as below. It sees every part as a
    summary (`has_design` true or false, never a design), the pages, theme,
    media, previous reasons and the waiting draft without its files. It
    chooses **at most 6** parts, existing or new, writes a shared `direction`
@@ -127,7 +128,8 @@ One request, two stages (D2):
    a list) is asked once more in the same draft (`design-plan-reasks-once`),
    its user turn saying the last answer chose no part and gave no reason,
    under the same deadline and stop, and only while at least twice what the
-   first plan took is left of the deadline (`PLAN_RE_ASK_ROOM`). Both plan
+   first plan took is left of the deadline (`PLAN_RE_ASK_ROOM`), and never
+   over the prompt cap: then the first plan's `no_parts` is the answer. Both plan
    calls are counted, each its own `plan` entry in the audit; a second
    `no_parts` fails, and no other failure is asked again. A draft is then at
    most two plans (each with its forced retry) and the parts.

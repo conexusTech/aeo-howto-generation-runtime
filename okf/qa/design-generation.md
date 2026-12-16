@@ -102,11 +102,11 @@ Draft a plan whose first answer is prose, so it is retried with the tool forced,
 
 **Requirement:** A plan that comes back with no part and no reason is asked again once, inside the same draft, before the person sees "couldn't be made"
 **Surface:** runtime task `design`; the plan calls a draft makes, the re-asked plan's prompt, and the answer's usage and audit
-**Automated:** `tests/test_design.py::TestAPlanWithNoPartAndNoReasonIsAskedAgainOnce::test_a_plan_with_no_part_and_no_reason_is_asked_again_and_the_draft_is_made`, `tests/test_design.py::TestAPlanWithNoPartAndNoReasonIsAskedAgainOnce::test_the_re_ask_says_the_last_answer_chose_no_part_and_gave_no_reason`, `tests/test_design.py::TestAPlanWithNoPartAndNoReasonIsAskedAgainOnce::test_a_second_plan_with_no_part_and_no_reason_fails_as_before`, `tests/test_design.py::TestAPlanWithNoPartAndNoReasonIsAskedAgainOnce::test_no_part_with_a_reason_is_a_decline_and_is_not_asked_again`, `tests/test_design.py::TestAPlanWithNoPartAndNoReasonIsAskedAgainOnce::test_no_other_failure_is_asked_again`, `tests/test_design.py::TestAPlanWithNoPartAndNoReasonIsAskedAgainOnce::test_with_too_little_of_the_deadline_left_it_is_not_asked_again`, `tests/test_design.py::TestAPlanWithNoPartAndNoReasonIsAskedAgainOnce::test_the_re_ask_is_given_the_drafts_deadline_and_stop`
+**Automated:** `tests/test_design.py::TestAPlanWithNoPartAndNoReasonIsAskedAgainOnce::test_a_plan_with_no_part_and_no_reason_is_asked_again_and_the_draft_is_made`, `tests/test_design.py::TestAPlanWithNoPartAndNoReasonIsAskedAgainOnce::test_the_re_ask_says_the_last_answer_chose_no_part_and_gave_no_reason`, `tests/test_design.py::TestAPlanWithNoPartAndNoReasonIsAskedAgainOnce::test_a_second_plan_with_no_part_and_no_reason_fails_as_before`, `tests/test_design.py::TestAPlanWithNoPartAndNoReasonIsAskedAgainOnce::test_no_part_with_a_reason_is_a_decline_and_is_not_asked_again`, `tests/test_design.py::TestAPlanWithNoPartAndNoReasonIsAskedAgainOnce::test_no_other_failure_is_asked_again`, `tests/test_design.py::TestAPlanWithNoPartAndNoReasonIsAskedAgainOnce::test_with_too_little_of_the_deadline_left_it_is_not_asked_again`, `tests/test_design.py::TestAPlanWithNoPartAndNoReasonIsAskedAgainOnce::test_the_re_ask_is_given_the_drafts_deadline_and_stop`, `tests/test_design.py::TestAPlanWithNoPartAndNoReasonIsAskedAgainOnce::test_a_re_ask_past_the_deadline_is_stopped_and_both_plans_are_billed`, `tests/test_design.py::TestAPlanWithNoPartAndNoReasonIsAskedAgainOnce::test_a_re_ask_over_the_prompt_cap_is_not_sent_and_the_first_plan_answers`
 
 **Do**
 
-Draft with a plan that comes back with an empty list of parts and no notes, then with parts; then with a plan whose parts are not a list, then with parts; then with two empty plans; then with an empty plan carrying a note; then with an empty plan that took more than a third of the draft's deadline.
+Draft with a plan that comes back with an empty list of parts and no notes, then with parts; then with a plan whose parts are not a list, then with parts; then with two empty plans; then with an empty plan carrying a note; then with an empty plan after which less than twice what it took is left of the deadline; then with an empty plan whose re-ask outlasts the deadline; then with an empty plan whose re-ask prompt would be over the prompt cap.
 
 **Expect**
 
@@ -114,5 +114,7 @@ Draft with a plan that comes back with an empty list of parts and no notes, then
 - The second plan call's prompt says, outside the data, "Your last answer chose no part and gave no reason. This time, choose at least one part, or say why in notes."; the first's does not.
 - Two empty plans fail `MODEL_OUTPUT_INVALID` with cause `no_parts` and the usage of both calls; no part is called.
 - The empty plan with a note is a decline after one plan call; a truncated plan, one with no tool call, no direction or a part out of shape fails after one plan call.
-- The slow empty plan fails `no_parts` after one plan call.
-- A re-ask on a decline, a second re-ask, a re-ask that ignores the deadline or one whose usage is dropped fails the check.
+- The empty plan with too little of the deadline left fails `no_parts` after one plan call; with exactly enough left it is asked again.
+- The re-ask that outlasts the deadline is stopped: `TIMED_OUT` with the usage of both plan calls, and no part is called.
+- The re-ask over the prompt cap is never sent: the first plan's `no_parts` is the answer, after one plan call.
+- A re-ask on a decline, a second re-ask, a re-ask that ignores the deadline, one whose usage is dropped, one that outlasts the deadline without answering `TIMED_OUT`, or one sent over the prompt cap fails the check.

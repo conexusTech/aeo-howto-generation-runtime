@@ -592,11 +592,56 @@ class TestAPlanWithNoPartAndNoReasonIsAskedAgainOnce:
         _refusal(model, check)
         assert len(model.design_plan_calls) == 1
 
-    def test_with_too_little_of_the_deadline_left_it_is_not_asked_again(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        # The first plan takes 0.8 s of a 2 s draft: less than twice that is
-        # left, so a re-ask could not fit with its parts after it.
-        monkeypatch.setattr(design, "_deadline", lambda req, settings: time.monotonic() + 2.0)
-        model = Plans(plan_of(), plan_of(planned()), delay=0.8)
+    @pytest.mark.parametrize("took, asked", [(499.0, 2), (501.0, 1)], ids=["room_left", "too_little_left"])
+    def test_with_too_little_of_the_deadline_left_it_is_not_asked_again(
+        self, monkeypatch: pytest.MonkeyPatch, took: float, asked: int
+    ) -> None:
+        # 1000 s of the deadline left after a first plan that took `took`: a
+        # re-ask needs twice that left, for itself and the parts after it.
+        assert design.PLAN_RE_ASK_ROOM == 2.0
+        fixed = time.monotonic() + 1000
+        monkeypatch.setattr(design, "_deadline", lambda req, settings: fixed)
+        ticks = iter([0.0, took])
+        model = Plans(plan_of(), plan_of(planned()), **{HERO_ID: designed()})
+        result = design.handle(request(), model=model, settings=SETTINGS, clock=lambda: next(ticks))
+        assert len(model.design_plan_calls) == asked
+        if asked == 1:
+            assert isinstance(result, ErrorResponse) and result.cause == "no_parts"
+            assert result.usage == PLAN_USAGE
+        else:
+            assert isinstance(result, DesignResponse), result
+
+    def test_a_re_ask_past_the_deadline_is_stopped_and_both_plans_are_billed(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(design, "_deadline", lambda req, settings: time.monotonic() + 0.3)
+        monkeypatch.setattr(design, "STOP_GRACE_SECONDS", 0.2)
+        partial = TestTheDeadline.PARTIAL
+
+        class SlowAgain(Plans):
+            def plan_design(self, *, prompt: design_prompt.DesignPrompt, control: CallControl) -> DraftedDesign:
+                if not self.design_plan_calls:
+                    return super().plan_design(prompt=prompt, control=control)
+                self.design_plan_calls.append(prompt)
+                control.spent = partial
+                if not control.stop.wait(5):
+                    raise AssertionError("never told to stop")
+                raise ModelCallStopped("design plan", control.spent)
+
+        model = SlowAgain(plan_of(), **{HERO_ID: designed()})
+        started = time.monotonic()
+        result = run(model)
+        assert time.monotonic() - started < 3
+        assert isinstance(result, ErrorResponse)
+        assert (result.error_code, result.usage) == ("TIMED_OUT", PLAN_USAGE + partial)
+        assert len(model.design_plan_calls) == 2
+        assert model.design_part_calls == []
+
+    def test_a_re_ask_over_the_prompt_cap_is_not_sent_and_the_first_plan_answers(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The cap holds the first plan's prompt exactly, so the re-ask's, one
+        # line longer, is over it.
+        monkeypatch.setattr(design, "MAX_DESIGN_PROMPT_CHARS", design_prompt.compose_plan(request()).size())
+        model = Plans(plan_of(), plan_of(planned()), **{HERO_ID: designed()})
         _refusal(model, "no_parts")
         assert len(model.design_plan_calls) == 1
 

@@ -493,7 +493,13 @@ def _deadline(request: DesignRequest, settings: Settings) -> float:
     return time.monotonic() + timeout - settings.HOWTO_GENERATION_DESIGN_DEADLINE_MARGIN_SECONDS
 
 
-def handle(request: DesignRequest, *, model: ChatModel, settings: Settings) -> DesignResponse | ErrorResponse:
+def handle(
+    request: DesignRequest,
+    *,
+    model: ChatModel,
+    settings: Settings,
+    clock: Callable[[], float] = time.monotonic,
+) -> DesignResponse | ErrorResponse:
     """Plan, then draft the chosen parts in parallel; shape- and
     scope-checked, whole or not at all, with the audit. Synchronous, as every
     task's `handle` is: the server runs it off the event loop, and the calls
@@ -530,22 +536,23 @@ def handle(request: DesignRequest, *, model: ChatModel, settings: Settings) -> D
         return planned, timed_out
 
     try:
-        started = time.monotonic()
+        started = clock()
         planned, timed_out = plan_call(plan_prompt)
         if timed_out:
             return draft.timed_out("the plan")
-        took = time.monotonic() - started
+        took = clock() - started
         # A plan with no part and no reason is asked once more
         # (`design-plan-reasks-once`), under the same deadline and stop, only
-        # while enough of it is left for a re-ask and the parts after it.
-        if (
-            isinstance(planned, OutOfShape)
+        # while enough of it is left for a re-ask and the parts after it. A
+        # re-ask over the prompt cap is not sent: the first plan answers.
+        again = (
+            design_prompt.compose_plan(request, again=True)
+            if isinstance(planned, OutOfShape)
             and planned.check == "no_parts"
             and deadline - time.monotonic() >= PLAN_RE_ASK_ROOM * took
-        ):
-            again = design_prompt.compose_plan(request, again=True)
-            if again.size() > MAX_DESIGN_PROMPT_CHARS:
-                return _too_big(draft, again, "the plan")
+            else None
+        )
+        if again is not None and again.size() <= MAX_DESIGN_PROMPT_CHARS:
             planned, timed_out = plan_call(again)
             if timed_out:
                 return draft.timed_out("the plan")
