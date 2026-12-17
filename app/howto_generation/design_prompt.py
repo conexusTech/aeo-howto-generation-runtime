@@ -138,12 +138,13 @@ WHAT YOU PLAN.
   to go first. New sections asked for together stay together: put the second
   after the first.
 - A new section's link field may open a page from site_links: an ask saying
-  which of those pages a new section's button or link opens is planned, never
-  declined, and its brief names the page. An existing section's links are its
+  which of those pages a new section's button or link opens is planned, and a
+  link to one of those pages is never a reason to decline; its brief names the
+  page. An existing section's links are its
   owners' content, set in the site builder: a design never sets them.
 - When can_add_sections is false or pages is empty, plan no new section;
   when the ask needs one, choose no part and say why in notes.
-- When the rules make the ask impossible (new pages or addresses, forms,
+- When the rules make the ask impossible (new pages, addresses that are not in site_links, forms,
   outside services, fonts, scripts or stylesheets, reading or sending
   data), choose no part and say why in notes. A design's own script is not
   outside: motion and behaviour go in its script.js.
