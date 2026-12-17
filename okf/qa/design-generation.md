@@ -135,8 +135,8 @@ Draft a new section, asked "Add a section inviting people to get in touch.", wit
 
 - `/contact` and the entry's `/services/drains` are kept; "Book now" and every other link value are dropped, with the note counting each emptied field; with no `site_links`, `/contact` is dropped as before.
 - `/about` is dropped whether the waiting draft or the ask holds it; the Calendly address is kept from either, with or without `site_links`.
-- The part's data carries `site_links` exactly as sent, the plan's never; without them the part's data has no such key; a hostile title stays inside the data block, which holds no `<`.
-- The part rules say a link field may take a page's path from `site_links`, exactly, and nothing else, and still leave out dates and icons; `PROMPT_VERSION` is `design-5` and both system texts match the digests pinned under it.
+- The plan's and the part's data carry `site_links` exactly as sent; without them neither has such a key; a hostile title stays inside the data block, which holds no `<`.
+- The part rules say a link field may take a page's path from `site_links`, exactly, and nothing else, and still leave out dates and icons; neither guard forbids a page from `site_links` and both still refuse any other address; the plan says an ask naming which of those pages a new section's link opens is planned, never declined; `PROMPT_VERSION` is `design-5` and both system texts match the digests pinned under it.
 - 100 links at the caps parse; every other send is `INVALID_REQUEST`.
-- A page address kept because the ask or the waiting draft holds it, an outside link from either dropped, a link kept that is not listed, a listed one dropped, a link in the plan's data, or a changed rules text under an unchanged version, fails the check.
+- A page address kept because the ask or the waiting draft holds it, an outside link from either dropped, a link kept that is not listed, a listed one dropped, no `site_links` in the plan's data when sent, a guard forbidding a page from `site_links`, or a changed rules text under an unchanged version, fails the check.
 
