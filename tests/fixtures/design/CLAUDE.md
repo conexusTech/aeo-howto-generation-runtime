@@ -181,7 +181,7 @@ The check refuses, naming the line:
 - `data-drawer`, `data-drawer-panel` or `data-menu="drawer"`, in any part: the template draws the
   phone menu.
 - In CSS, a `style` attribute or an SVG attribute: `url()` pointing anywhere but the site's own media
-  (`/_media/<id>`, and only a file in this site's media library), `@import`, `@scope`, `</`, `@font-face`, `@property` for a `--mw-` name, `@keyframes` named `mw-…`,
+  (`/_media/<id>`, and only a file in this site's media library; in a site kit, also `/_media/new:<file name>` for a file the kit adds), `@import`, `@scope`, `</`, `@font-face`, `@property` for a `--mw-` name, `@keyframes` named `mw-…`,
   a selector that reaches past the part (starting with `~` or `+`, `& ~`, `& +`, or `&` inside a
   function), an escaped function name, and `var()`, `env()` or `attr()` inside
   `image-set()`, `image()` or `src()`. Fonts come from the theme.
