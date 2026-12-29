@@ -44,6 +44,20 @@ A design is three files for one part:
   a `longtext` field fills is styled by its tags (`.card__body p`), and a records slot's elements
   that have no class of their own, through the record's own classes only (`.mw-card > p`,
   `.mw-card__title a`, `.mw-card time`), never by a bare tag.
+- The design you start from may be the template's own. Its classes start with `mw-`, and their rules
+  (grids, numbers and icons drawn with `::before`, other layouts at other widths) live in the site's
+  own sheet, not in the starting `style.css`, and keep applying under yours: restyle `mw-step` and its
+  number is drawn twice. So each element of your HTML either keeps its template class and is left as
+  it looks, or takes a class of your own **in its place**: never both, and never style an element by a
+  `mw-` class your own HTML carries. Naming one only to say where yours sits is fine
+  (`.mw-steps .own`). These may stay beside a class of your own: `mw-container` and `mw-button`, which
+  every part shares, and those the template's behaviour works through, which its section needs:
+  `mw-slider__slides` and `mw-slider__slide` (without them a slider shows every slide at once),
+  `mw-banner`, `mw-banner__inner`, `mw-tabs__title`, `mw-marquee__list`, `mw-logobar__list`,
+  `mw-ba__panes`, `mw-ba__pane`, `mw-ba__label` and `mw-media`. Never name a class of your own `mw-…`. What Meriwether
+  draws for you (a records slot's `.mw-card`, the phone menu's `.mw-drawer` and what is in it) is not
+  in your HTML, so you style it by its `mw-` class (`.mw-drawer .mw-menu__top`). Meriwether refuses an
+  AI draft that breaks this; `node tools/check` does not look for it, so check it yourself.
 - Name your `@keyframes` with your own prefix, never `mw-`. Don't register `--mw-` properties or
   write `@font-face`: those belong to the theme.
 - An inline `<svg>` (a logo or an icon drawn in the design) has its own `width` and `height`
@@ -52,8 +66,8 @@ A design is three files for one part:
 - A page has one `<h1>`. Use `<h1>` only in a section that opens a page (a hero); anywhere else it is
   drawn as `<h2>`. An `<h1>` inside a repeated group (a slider's slides) is drawn as `<h1>` only in
   the first entry, and as `<h2>` in the rest. Use headings in order below it.
-- A design holds at **1440, 1024 and 390 px** wide: nothing overflows, overlaps or is cut off at any
-  of them.
+- A design holds at **1440, 1024 and 390 px** wide, and on wider screens too (1920): nothing
+  overflows, overlaps or is cut off at any of them.
 - A button or a link never wraps mid-label: keep its words on one line (`white-space: nowrap`, and
   room for it), and let the row of buttons wrap instead.
 - The site's header may stick to the top of the screen. An element in a section that is
@@ -131,6 +145,9 @@ is drawn, on the server, so visitors and search engines see real content before 
   show site details. It holds no content, no menu and no breadcrumbs. It only arranges the slots:
   no gap, margin or padding between or around them, and no max-width or padding that boxes the
   sections. Every section brings its own spacing, so a layout that adds more doubles it.
+  Beside a rail, use a grid with named areas, as `examples/rearranged-layout` does, with the footer
+  under the sections or across the bottom: three slots in one row push the footer off the screen.
+  What stands on one row adds up to at most the screen's width.
 
 **A field keeps its kind.** Once a field is an image it stays an image in every later design; a
 design that marks it as text is refused. Give a new kind a new field name.
@@ -265,5 +282,5 @@ export default function (root, { reducedMotion }) {
 ## Before you finish
 
 Run the check and fix every problem it lists, until it passes. In a site kit: `node tools/check`.
-Then look at the part with its real content at 1440, 1024 and 390 px: in a kit,
+Then look at the part with its real content at 1920, 1440, 1024 and 390 px: in a kit,
 `node tools/preview` and open `http://localhost:4321`.
