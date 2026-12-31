@@ -60,6 +60,8 @@ A design is three files for one part:
   AI draft that breaks this; `node tools/check` does not look for it, so check it yourself.
 - Name your `@keyframes` with your own prefix, never `mw-`. Don't register `--mw-` properties or
   write `@font-face`: those belong to the theme.
+- The site's logo (`data-mw-site="logo"`) has a `height` in CSS (`height: 2.5rem; width: auto`), not
+  only a `max-height`: an SVG logo may have no size of its own, and is then drawn 0 wide.
 - An inline `<svg>` (a logo or an icon drawn in the design) has its own `width` and `height`
   attributes, or a size in CSS: without one it takes whatever its box gives it, stretched across a
   bar or shrunk to nothing.
@@ -147,6 +149,8 @@ is drawn, on the server, so visitors and search engines see real content before 
   sections. Every section brings its own spacing, so a layout that adds more doubles it.
   Beside a rail, use a grid with named areas, as `examples/rearranged-layout` does, with the footer
   under the sections or across the bottom: three slots in one row push the footer off the screen.
+  What stays in view as the page scrolls is a box **inside** the rail's cell, never the cell itself:
+  a `position: sticky` grid cell slides on over the footer.
   What stands on one row adds up to at most the screen's width.
 
 **A field keeps its kind.** Once a field is an image it stays an image in every later design; a

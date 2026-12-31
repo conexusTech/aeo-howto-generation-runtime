@@ -40,8 +40,11 @@ keeps the template's look, toggle included.
   header's own `phone` text is left out: the design shows the main store's phone instead, as a link
   to call it (below), and leaving a field out loses nothing.
 - **Site details.** The logo is `data-mw-site="logo"` inside `data-mw-site="home"`, so it links to
-  the home page with the logo as its label. The phone is `data-mw-site="phone"` on an `<a>`, which
-  Meriwether fills with the number and a `tel:` address.
+  the home page with the logo as its label. It is given a height (its width follows), since an SVG
+  logo may have no size of its own; one too wide for its row is fitted inside it. In the wide form
+  its column keeps at least 8rem and a long menu wraps, so the menu never squeezes it away. The
+  phone is `data-mw-site="phone"` on an `<a>`, which Meriwether fills with the number and a `tel:`
+  address.
 - **Whatever the site has not set takes no room:** an empty list, a group with no links (a plain
   item shows no panel and no button), a phone, button or promotion without both its address and its
   words, and the phone and button's row when it shows neither.
@@ -77,6 +80,7 @@ keeps the template's look, toggle included.
 `--mw-link-hover`, `--mw-muted`, `--mw-radius-medium`, `--mw-radius-small`, `--mw-shadow`,
 `--mw-size-label`, `--mw-size-small`, `--mw-space-2`, `--mw-space-3`,
 `--mw-space-4`, `--mw-space-5`, `--mw-space-6`, `--mw-space-8`, `--mw-space-9`, `--mw-space-10`,
-`--mw-space-12`, `--mw-space-14`, `--mw-surface`, `--mw-text`, `--mw-weight-strong`. The header's own
-measures, not theme values: the 1100px and 30rem breaks, the promotion's 16rem, and the 768px of
-screen from which the template's drawer leaves out the small links.
+`--mw-space-12`, `--mw-space-14`, `--mw-surface`, `--mw-text`, `--mw-weight-strong`. The header's
+own measures, not theme values: the 1100px and 30rem breaks, the logo's least 8rem, the
+promotion's 16rem, and the 768px of screen from which the template's drawer leaves out the small
+links.

@@ -51,7 +51,9 @@
 /*
  * From 1100px: the header in a rail down the left that stays in view while the
  * page scrolls beside it, one section under another as Meriwether draws them,
- * and the footer under both, full width.
+ * and the footer under both, full width. The box inside the rail stays in view, not
+ * the rail itself: a sticky grid cell slides on over the footer, while a box in it
+ * stops where the rail ends.
  */
 @media (min-width: 68.75rem) {
   .frame {
@@ -63,14 +65,16 @@
   }
 
   .frame__rail {
+    border-inline-end: var(--mw-border-width) solid var(--mw-border);
+  }
+
+  .frame__pinned {
     position: sticky;
     top: 0;
-    align-self: start;
     display: flex;
     flex-direction: column;
     max-height: 100dvh;
     overflow-y: auto;
-    border-inline-end: var(--mw-border-width) solid var(--mw-border);
   }
 
   .frame__contact {

@@ -12,7 +12,7 @@ On phones and narrow screens everything is one column in reading order: the head
 with the site's name and phone, the sections, the footer. From 1100px the header sits in an 18rem
 rail down the left that stays in view while the page scrolls, with the name and phone at the rail's
 foot; the sections run one under another beside it, as Meriwether draws them; the footer runs full
-width under both.
+width under both, and the rail's content stops above it.
 
 ## Rule by rule
 
@@ -26,6 +26,9 @@ width under both.
   whole. Never write `<main>` yourself: the page would have two.
 - **The rail is a `<div>`, not an `<aside>`.** A `<header>` inside an `<aside>` stops being the
   page's banner landmark, and the aside would announce the site's menu as complementary content.
+- **What stays in view is a box in the rail, not the rail.** `position: sticky` on the rail's own
+  grid cell would let it slide on over the footer at the end of the page. On `.frame__pinned`,
+  inside the cell, it stops where the sections end.
 - **Site details.** `data-mw-site="name"` and `"phone"`, as text. A detail the site has not set
   takes no room, nor does the band when it has neither.
 - **Links.** None written; the layout has none.
